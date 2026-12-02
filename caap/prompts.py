@@ -587,9 +587,14 @@ _PY_TAGS = {"python", "py", "python3", "py3"}
 _THINK = re.compile(r"<think(?:ing)?>.*?</think(?:ing)?>", re.DOTALL | re.IGNORECASE)
 _THINK_OPEN = re.compile(r"<think(?:ing)?>", re.IGNORECASE)
 _THINK_CLOSE = re.compile(r"</think(?:ing)?>", re.IGNORECASE)
-_SECTION_COLON = re.compile(r"^[\s>#*_`]*(CHANGES|LESSONS)[\s*_`]*:[\s*_`]*(.*)$", re.IGNORECASE)
+# After the colon only whole `**` / `__` pairs and spaces are markup (a bold header that closes
+# there); a leading `_` or backtick belongs to the text, so it is left alone.
+_SECTION_COLON = re.compile(r"^[\s>#*_`]*(CHANGES|LESSONS)[\s*_`]*:(?:\*\*|__|\s)*(.*)$", re.IGNORECASE)
 _SECTION_BARE = re.compile(r"^[\s>#*_`]*(CHANGES|LESSONS)[\s*_`:]*$", re.IGNORECASE)
 _BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+(.*)$")
+_BOLD_SPAN = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
+_CODE_SPAN = re.compile(r"`([^`\n]+)`")
+_DELIMITER_UNDERSCORE = re.compile(r"(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])")  # not inside a word
 
 
 def _strip_think(text: str) -> str:
@@ -639,6 +644,32 @@ def _code_of(text: str, *, prefer: str | None) -> str:
     return ""
 
 
+def _clean_item(text: str, limit: int = 300) -> str:
+    """Tidy one CHANGES or LESSONS bullet for the UI and for memory/notes.md.
+
+    Markdown is removed only where it is markup: **bold** spans, a wrapper around the whole bullet
+    (**x**, *x*, _x_, `x`) and the backticks of `code` spans, whose text stays. Underscores inside
+    words are never touched, so identifiers such as refine_cube or too_fast survive: the lessons
+    are fed back into the next prompt, and a corrupted identifier would teach the model a wrong one."""
+    text = " ".join(text.split())
+    previous = None
+    while text != previous:
+        previous = text
+        for marker in ("**", "*", "`"):
+            n = len(marker)
+            if len(text) > 2 * n and text.startswith(marker) and text.endswith(marker) and marker not in text[n:-n]:
+                text = text[n:-n].strip()
+        if len(text) > 2 and text[0] == "_" == text[-1] and not text[1].isspace() and not text[-2].isspace():
+            inner = text[1:-1]
+            if not _DELIMITER_UNDERSCORE.search(inner):  # `_a_ and _b_` is two spans, not one wrapper
+                text = inner.strip()
+    text = _BOLD_SPAN.sub(r"\1", text)
+    text = _CODE_SPAN.sub(r"\1", text)
+    if text.count("**") == 1:  # a dangling bold marker, for example from a cut-off line
+        text = text.replace("**", "").strip()
+    return text.strip("` ")[:limit].strip()
+
+
 def _sections(text: str) -> tuple[list[str], list[str]]:
     prose = _FENCE.sub("", text)
     prose = _OPEN_FENCE.split(prose, maxsplit=1)[0] if _OPEN_FENCE.search(prose) else prose
@@ -674,8 +705,7 @@ def _sections(text: str) -> tuple[list[str], list[str]]:
             current = None
 
     def clean(items: list[str], limit: int) -> list[str]:
-        out = [re.sub(r"[*_`]+", "", i).strip()[:300] for i in items]
-        return [i for i in out if i][:limit]
+        return [item for item in (_clean_item(i) for i in items) if item][:limit]
 
     return clean(found["changes"], MAX_CHANGES), clean(found["lessons"], MAX_LESSONS)
 
@@ -691,7 +721,7 @@ def extract_policy(text: str) -> tuple[str, list[str], list[str]]:
     return code, changes, lessons
 
 
-_FAIL = re.compile(r"^[\s*_`]*FAIL[\s*_`]*:[\s*_`]*(.*)$", re.IGNORECASE | re.MULTILINE)
+_FAIL = re.compile(r"^[\s*_`]*FAIL[\s*_`]*:(?:\*\*|__|\s)*(.*)$", re.IGNORECASE | re.MULTILINE)
 
 
 def extract_snippet(text: str) -> tuple[str | None, str | None]:
@@ -703,5 +733,5 @@ def extract_snippet(text: str) -> tuple[str | None, str | None]:
         return code, None
     fail = _FAIL.search(clean)
     if fail:
-        return None, fail.group(1).strip() or "no reason given"
+        return None, _clean_item(fail.group(1)) or "no reason given"
     return None, None
