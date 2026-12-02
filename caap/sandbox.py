@@ -1,22 +1,35 @@
 """Static allow-list for LLM-written code. LLM output is untrusted whatever the provider.
 
 On Windows there is no resource limit and no signal.alarm, so this check is the real defence; the
-subprocess host (caap/policy_host.py) adds process isolation and a hard kill on timeout.
+subprocess host (caap/policy_host.py) adds process isolation, a hard kill on timeout and a second wall
+inside the child (memory cap, no files, no network, no processes).
 
 Two modes:
   policy   a whole policy file: PARAMS (numbers only) and `def run(s)`; nothing else at module level
   snippet  a few skill calls from the live-agent baseline; statements allowed at module level
-"""
+
+Attribute access is closed-world: only attributes of numbers, strings, lists, dicts, sets, `math` and the
+skills are allowed (see ALLOWED_ATTRIBUTES). That one rule shuts every route to frames, generators, code
+objects, tracebacks, loaders and modules, none of which a robot policy needs."""
 
 from __future__ import annotations
 
 import ast
 import builtins
+import dataclasses
+import math
+import warnings
 from typing import Any, Literal
 
 from caap.skills import SKILL_NAMES
+from caap.types import PlanResult
+
+# `\d` in a string literal makes the compiler print a SyntaxWarning to stderr; for model-written code that is noise
+warnings.filterwarnings("ignore", category=SyntaxWarning, module=r"<(policy|snippet)>")
 
 MAX_SOURCE_CHARS = 20_000
+MAX_ERRORS = 50  # the model sees about a dozen; never build an unbounded list from hostile source
+MAX_NAME_CHARS = 40  # identifiers are quoted in messages; clip them so a 10 000 character name cannot flood feedback
 ALLOWED_IMPORTS = frozenset({"math"})
 
 SAFE_BUILTIN_NAMES: tuple[str, ...] = (
@@ -37,6 +50,28 @@ FORBIDDEN_NAMES = frozenset(
         "socket", "importlib", "builtins",
     }
 )  # fmt: skip
+
+
+def _public_names(*objs: Any) -> set[str]:
+    return {name for obj in objs for name in dir(obj) if not name.startswith("_")}
+
+
+MATH_NAMES = frozenset(_public_names(math))
+
+# Every attribute a policy may read, call or assign. Built from the real types so it follows the Python
+# version. `format` and `format_map` are excluded on purpose: a format string can read dunder attributes
+# (`'{0.__class__}'.format(x)`), which the AST cannot see. Frames, generators, code objects, tracebacks,
+# loaders and modules are not in the set, so `gen.gi_frame.f_back.f_globals` and `math.sys` are rejected.
+ALLOWED_ATTRIBUTES = frozenset(
+    (
+        _public_names(str, bytes, list, tuple, dict, set, frozenset, int, float, complex, bool, range, slice(0))
+        | {"args"}  # except ... as e: e.args; not with_traceback, add_note, obj, name, value ...
+        | MATH_NAMES
+        | set(SKILL_NAMES)
+        | {f.name for f in dataclasses.fields(PlanResult)}
+    )
+    - {"format", "format_map"}
+)
 
 _FORBIDDEN_NODES: dict[type, str] = {
     ast.While: "`while` loops are not allowed; use `for _ in range(n)` with a fixed bound",
@@ -62,28 +97,56 @@ def safe_builtins() -> dict[str, Any]:
     return {name: getattr(builtins, name) for name in SAFE_BUILTIN_NAMES}
 
 
+def _short(name: object) -> str:
+    text = str(name)
+    return text if len(text) <= MAX_NAME_CHARS else text[: MAX_NAME_CHARS - 3] + "..."
+
+
 def check_ast(src: str, mode: Mode = "policy") -> list[str]:
     """Return a list of human-readable problems ("line 12: ..."), empty when the code is acceptable.
 
-    The messages are fed back to the LLM, so they say how to repair."""
+    The messages are fed back to the LLM, so they say how to repair. This function never raises, whatever
+    the source looks like: hostile nesting or null bytes come back as an error message, not a crash."""
+    if not isinstance(src, str):
+        return ["the source must be text"]
     if len(src) > MAX_SOURCE_CHARS:
         return [f"source is {len(src)} characters; the limit is {MAX_SOURCE_CHARS}"]
     try:
-        tree = ast.parse(src)
+        tree = ast.parse(src, filename="<snippet>" if mode == "snippet" else "<policy>")
     except SyntaxError as exc:
-        return [f"line {exc.lineno}: syntax error: {exc.msg}"]
+        return [f"line {exc.lineno}: syntax error: {_short(exc.msg)}"]
+    except (RecursionError, MemoryError):
+        return [_TOO_DEEP]
+    except ValueError as exc:  # null bytes on some Python versions
+        return [f"syntax error: {_short(exc)}"]
     checker = _Checker()
-    checker.visit(tree)
-    if mode == "policy":
-        checker.check_policy_shape(tree)
-    return checker.errors
+    try:
+        checker.visit(tree)
+        if mode == "policy":
+            checker.check_policy_shape(tree)
+    except RecursionError:
+        return [_TOO_DEEP]
+    errors = checker.errors
+    if checker.dropped:
+        errors = errors + [f"... and {checker.dropped} more problems"]
+    return errors
+
+
+_TOO_DEEP = (
+    "line ?: the code is nested too deeply to check (a very long chain of operators or brackets); "
+    "split it into several statements"
+)
 
 
 class _Checker(ast.NodeVisitor):
     def __init__(self) -> None:
         self.errors: list[str] = []
+        self.dropped = 0
 
     def err(self, node: ast.AST, msg: str) -> None:
+        if len(self.errors) >= MAX_ERRORS:
+            self.dropped += 1
+            return
         self.errors.append(f"line {getattr(node, 'lineno', '?')}: {msg}")
 
     # -- generic walk ----------------------------------------------------------------------
@@ -96,26 +159,62 @@ class _Checker(ast.NodeVisitor):
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             if alias.name not in ALLOWED_IMPORTS:
-                self.err(node, f"`import {alias.name}` is not allowed (only `import math`)")
+                self.err(node, f"`import {_short(alias.name)}` is not allowed (only `import math`)")
+            self.check_binding(node, alias.asname)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         if node.level or node.module not in ALLOWED_IMPORTS:
-            self.err(node, f"`from {node.module} import ...` is not allowed (only math)")
+            self.err(node, f"`from {_short(node.module)} import ...` is not allowed (only math)")
+            return
+        for alias in node.names:
+            name = alias.name
+            if name == "*":
+                continue
+            if name.startswith("_"):
+                # `from math import __loader__ as L` would hand the policy the import machinery
+                self.err(node, f"`from math import {_short(name)}` is not allowed (no underscore names)")
+            elif name not in MATH_NAMES:
+                self.err(node, f"`math` has no function or constant `{_short(name)}`")
+            self.check_binding(node, alias.asname)
+
+    def check_binding(self, node: ast.AST, name: str | None) -> None:
+        """Names that are bound without an ast.Name node (parameters, `as` names, def names)."""
+        if name and (name.startswith("__") or name in FORBIDDEN_NAMES):
+            self.err(node, f"name `{_short(name)}` is not allowed")
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self.check_binding(node, node.name)
+        self.generic_visit(node)
+
+    def visit_arg(self, node: ast.arg) -> None:
+        self.check_binding(node, node.arg)
+        self.generic_visit(node)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        self.check_binding(node, node.name)
+        self.generic_visit(node)
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
-        if node.attr.startswith("_"):
-            self.err(node, f"attribute `{node.attr}` is not allowed (no underscore names)")
-        if node.attr in ("format", "format_map"):
-            # str.format can read dunder attributes through its format string, which the AST cannot see
-            self.err(node, f"`.{node.attr}()` is not allowed; use an f-string instead")
+        attr = node.attr
         value = node.value
-        if isinstance(value, ast.Name) and value.id == "s" and node.attr not in SKILL_NAMES:
-            self.err(node, f"`s.{node.attr}` is not a skill; use only: {', '.join(SKILL_NAMES)}")
+        if attr.startswith("_"):
+            self.err(node, f"attribute `{_short(attr)}` is not allowed (no underscore names)")
+        elif attr in ("format", "format_map"):
+            # str.format can read dunder attributes through its format string, which the AST cannot see
+            self.err(node, f"`.{attr}()` is not allowed; use an f-string instead")
+        elif isinstance(value, ast.Name) and value.id == "s" and attr not in SKILL_NAMES:
+            self.err(node, f"`s.{_short(attr)}` is not a skill; use only: {', '.join(SKILL_NAMES)}")
+        elif attr not in ALLOWED_ATTRIBUTES:
+            self.err(
+                node,
+                f"attribute `{_short(attr)}` is not allowed; use only the skills (`s.look()`), `math` "
+                "functions and the ordinary methods of numbers, strings, lists, dicts and sets",
+            )
         self.generic_visit(node)
 
     def visit_Name(self, node: ast.Name) -> None:
         if node.id.startswith("__") or node.id in FORBIDDEN_NAMES:
-            self.err(node, f"name `{node.id}` is not allowed")
+            self.err(node, f"name `{_short(node.id)}` is not allowed")
 
     def visit_BinOp(self, node: ast.BinOp) -> None:
         # cheap guards against single operations that can hang or exhaust memory
@@ -173,7 +272,7 @@ class _Checker(ast.NodeVisitor):
         value = stmt.value
         try:
             data = ast.literal_eval(value) if value is not None else None
-        except (ValueError, SyntaxError):
+        except (ValueError, SyntaxError, RecursionError, MemoryError, TypeError):
             self.err(stmt, "PARAMS must be a literal dict of numbers (no calls or expressions)")
             return
         if not isinstance(data, dict) or not _numbers_only(data):
