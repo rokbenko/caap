@@ -17,7 +17,7 @@ PARAMS = {
     "descend_s": 0.9,
     "close_s": 0.4,
     "grip_force": 60.0,
-    "lift_z": 0.09,  # tip height while carrying (the cube bottom clears the 4 cm bowl wall)
+    "lift_z": 0.08,  # tip height while carrying (the cube bottom clears the 4 cm bowl wall)
     "lift_s": 1.4,
     "transport_s": 2.3,
     "release_z": 0.07,  # tip height above the bowl at release: the cube falls about 5 cm

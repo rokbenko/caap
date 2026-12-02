@@ -295,15 +295,6 @@ class Skills:
     ) -> PlanResult:
         start = self._observed()
         wps = [tuple(float(v) for v in w) for w in waypoints]
-        # The jaws close symmetrically on a cube that looks the same every 90 degrees, so yaw is
-        # taken modulo 90 and the smallest turn from the previous waypoint is used (otherwise a
-        # taught LOOK pose with the jaws flipped would cost a 180 degree wrist roll).
-        yaw_prev = float(self.kin.fk(start)[3])
-        for i, w in enumerate(wps):
-            if len(w) == 6 and all(math.isfinite(v) for v in w):
-                yaw = yaw_prev + ((w[3] - yaw_prev + 45.0) % 90.0 - 45.0)
-                wps[i] = (w[0], w[1], w[2], yaw, w[4], w[5])
-                yaw_prev = yaw
         res, traj = self.kin.plan_waypoints(
             wps,
             start,
@@ -314,6 +305,7 @@ class Skills:
             workspace=self.workspace,
             open_pct=self._open_pct if open_pct is None else open_pct,
             closed_pct=0.0 if open_pct is None else open_pct,
+            yaw_period_deg=90.0,  # a cube looks the same every 90 degrees: least wrist roll wins
         )
         self._n_plans += 1
         if not res.ok or traj is None:
@@ -401,8 +393,8 @@ class Skills:
         index) and `.joint`, then repair: move the target, give it more time, or change the yaw.
         (x, y, z) is the gripper tip: z is its height above the table (z = 0) and the gripper
         points down. yaw_deg turns the jaws (0 = they close along y; a cube looks the same every
-        90 degrees, so yaw is taken modulo 90 and the smallest turn is used); grasp a cube at its
-        detected yaw."""
+        90 degrees, so yaw is taken modulo 90 and the equivalent angle that needs the least wrist
+        roll is used); grasp a cube at its detected yaw."""
         return self._plan_one(waypoints)
 
     def execute(self, plan: PlanResult) -> bool:

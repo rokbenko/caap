@@ -349,13 +349,16 @@ class Kinematics:
         open_pct: float = 100.0,
         closed_pct: float = 0.0,
         tilt_deg: float | None = None,
+        yaw_period_deg: float | None = None,
     ) -> tuple[PlanResult, Trajectory | None]:
         """Validate timed waypoints (x, y, z, yaw_deg, t_arrive_s, grip) WITHOUT moving anything.
 
         Builds the trajectory the way the spec says: linear xyz and yaw interpolation with the
         quintic time scaling sigma(u), one IK solve per tick seeded with the previous tick. The
         gripper (0-100) follows the same scaling towards open_pct (grip 0) or closed_pct (grip 1).
-        Returns (PlanResult, Trajectory) with Trajectory None when the plan is refused."""
+        yaw_period_deg: when set (90 for a cube), a waypoint's yaw may be shifted by multiples of
+        the period and the representative with the least wrist_roll travel inside the joint limits
+        is used. Returns (PlanResult, Trajectory) with Trajectory None when the plan is refused."""
         wps = _clean_waypoints(waypoints)
         start = as_array(start_joints)
         tilt_deg = TOP_DOWN_TILT_DEG if tilt_deg is None else tilt_deg
@@ -400,7 +403,11 @@ class Kinematics:
                 )
             # take the short way round for the first yaw
             yaw_goal = float(yaw_deg)
-            if i == 0:
+            if yaw_period_deg:
+                yaw_goal = self._pick_yaw(
+                    target, yaw_goal, yaw_prev, real_prev, tilt_deg, limit_lo, limit_hi, yaw_period_deg
+                )
+            elif i == 0:
                 yaw_goal = yaw_prev + wrap_deg(yaw_goal - yaw_prev)
             grip_goal = float(closed_pct if grip else open_pct)
             tilt_goal = math.radians(tilt_deg)
@@ -499,6 +506,37 @@ class Kinematics:
             floor_s=floor_s,
         )
         return PlanResult(ok=True, duration_s=duration), traj
+
+    def _pick_yaw(
+        self,
+        target: np.ndarray,
+        yaw: float,
+        yaw_prev: float,
+        real_prev: np.ndarray,
+        tilt_deg: float,
+        limit_lo: np.ndarray,
+        limit_hi: np.ndarray,
+        period: float,
+    ) -> float:
+        """The yaw (equivalent modulo `period`) whose IK solution turns the wrist roll the least
+        from real_prev and stays inside the limits; the nearest yaw when none qualifies."""
+        shifts = range(-int(360 // period) - 1, int(360 // period) + 2)
+        cands = sorted(
+            (yaw + k * period for k in shifts if abs(yaw + k * period - yaw_prev) <= 200.0),
+            key=lambda c: abs(c - yaw_prev),
+        )
+        best, best_cost = None, float("inf")
+        for cand in cands:
+            q_end, err = self.ik(
+                target[0], target[1], target[2], cand, real_prev, tilt_deg=tilt_deg
+            )
+            if err > IK_TOL_M:
+                continue
+            outside = np.any((q_end[:5] < limit_lo[:5] - 1e-6) | (q_end[:5] > limit_hi[:5] + 1e-6))
+            cost = abs(q_end[4] - real_prev[4]) + (1000.0 if outside else 0.0)
+            if cost < best_cost:
+                best, best_cost = cand, cost
+        return best if best is not None else (cands[0] if cands else yaw)
 
     def min_feasible_duration(
         self,
