@@ -4,7 +4,7 @@
 
 ### The model writes the policy. The robot runs the code.
 
-One sentence in, one Python file out. An LLM writes the file, a simulator tests it, a person at the arm judges it, and the LLM fixes what failed. When the robot goes to work there is no model, no network and no token bill.
+One sentence in, one Python file out. An LLM writes the file, a simulator tests it, a person at the arm judges it, and the LLM fixes what failed. When the robot goes to work, the file runs alone, with no model, no network and no token bill. And if it ever gets stuck, a supervisor model takes over where the arm stopped, finds out why and finishes the job.
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-76B900)](LICENSE)
 [![Python 3.12 or newer](https://img.shields.io/badge/python-3.12%2B-3776AB)](pyproject.toml)
@@ -12,9 +12,10 @@ One sentence in, one Python file out. An LLM writes the file, a simulator tests 
 [![Served by Nebius Token Factory](https://img.shields.io/badge/served%20by-Nebius%20Token%20Factory-1F2937)](https://tokenfactory.nebius.com)
 [![Simulator: MuJoCo](https://img.shields.io/badge/simulator-MuJoCo-0B7285)](https://mujoco.org)
 [![Arm: SO-101 with LeRobot](https://img.shields.io/badge/arm-SO--101%20with%20LeRobot-E8590C)](https://github.com/huggingface/lerobot)
-[![LLM calls at run time: 0](https://img.shields.io/badge/LLM%20calls%20at%20run%20time-0-111111)](#where-the-model-sits)
+[![LLM calls by the policy: 0](https://img.shields.io/badge/LLM%20calls%20by%20the%20policy-0-111111)](#where-the-model-sits)
+[![Supervisor: Nemotron 3.5 Super VL](https://img.shields.io/badge/supervisor-Nemotron%203.5%20Super%20VL-A21CAF)](#when-the-policy-gets-stuck)
 
-**[The idea](#the-idea)** · **[How it works](#how-it-works)** · **[Results](#results)** · **[Quickstart](#quickstart)** · **[On a real arm](#on-a-real-arm)** · **[Safety](#safety)** · **[Limits](#limits)** · **[Credits](#credits-and-prior-work)**
+**[The idea](#the-idea)** · **[How it works](#how-it-works)** · **[Supervisor](#when-the-policy-gets-stuck)** · **[Results](#results)** · **[Quickstart](#quickstart)** · **[On a real arm](#on-a-real-arm)** · **[Safety](#safety)** · **[Limits](#limits)** · **[Credits](#credits-and-prior-work)**
 
 <img src="docs/assets/report.svg" width="880" alt="Terminal output of caap report: the same model steering the arm live, compared with the policy it wrote. Speed, cost per episode and LLM calls at run time.">
 
@@ -39,10 +40,10 @@ CaaP takes that idea and adds what makes code trustworthy everywhere else: **tes
 
 | | Neural policy | Live LLM agent | CaaP |
 |---|---|---|---|
-| **When the model works** | during training and at every control step | at every turn of every episode | only while the policy is being written |
+| **When the model works** | during training and at every control step | at every turn of every episode | while the policy is being written, and when it gets stuck |
 | **What runs on the robot** | network weights | whatever the model writes next | one Python file |
 | **Can you review it before it moves?** | no | no, the code does not exist yet | yes, line by line |
-| **What a new situation costs** | new demonstrations | more thinking, on the spot | one more round of the loop |
+| **What a new situation costs** | new demonstrations | more thinking, on the spot | one rescue, then one more round of the loop |
 | **What the thousandth episode costs** | inference | the same tokens as the first one | motion time only |
 
 ### What Apple measured
@@ -86,7 +87,7 @@ flowchart TB
 
 ### What you give up
 
-Apple's paper is just as clear about the weakness of programs written before execution: "the generalist model is not in the loop and cannot reconsider the overall control strategy as the task unfolds". That is true of CaaP while an episode runs, and it decides where CaaP belongs.
+Apple's paper is just as clear about the weakness of programs written before execution: "the generalist model is not in the loop and cannot reconsider the overall control strategy as the task unfolds". That is true of every frozen program, and it decides where CaaP belongs.
 
 | A good fit | A poor fit |
 |---|---|
@@ -95,7 +96,7 @@ Apple's paper is just as clear about the weakness of programs written before exe
 | Slow, deliberate motion | Contact-rich or dynamic motion |
 | Someone has to approve what will run | Nobody will ever read the code |
 
-Between episodes the model comes back. A policy that cannot finish does not improvise. It stops and returns `failed: <reason>`, and the loop hands that reason, the timings and the pictures to the model for the next version.
+It is also why CaaP does not leave the program alone with a problem. A policy that cannot finish does not improvise. It stops and returns `failed: <reason>`. While the policy is still being written, the loop hands that reason, the timings and the pictures to the model for the next version. Once the policy is at work, [a supervisor takes over](#when-the-policy-gets-stuck).
 
 ## How it works
 
@@ -276,6 +277,46 @@ sequenceDiagram
 
 Between two waypoints the hand follows the minimum-jerk curve $s(u) = 10u^3 - 15u^4 + 6u^5$, which starts and ends with zero speed and zero acceleration. Its top speed is 1.875 times its average speed. That is why a move that looks easy on paper can still be refused.
 
+### When the policy gets stuck
+
+Sooner or later a frozen policy meets something its author never saw. The gripper closes on nothing, the code crashes, the clock runs out, or the policy says `done` and the bowl is empty. That is when CaaP calls its **supervisor**. By default this is Nemotron 3.5 Super VL with its full reasoning.
+
+```mermaid
+flowchart TD
+    run[["policy_final.py runs alone, without a model"]] --> check{"Is the task done?"}
+    check -- "yes" --> done(["Done. No model was called"])
+    check -- "no: it gave up, crashed, got stuck or was wrong" --> person["On the real arm, a person presses s first"]
+    person --> read
+
+    subgraph SUP["Supervisor: Nemotron 3.5 Super VL"]
+        read["Reads the policy, the reason, the log<br/>and a fresh picture"] --> say["Says in one sentence what went wrong"]
+        say --> act["Writes a few lines of code"]
+        act --> look["They run, it sees the result"]
+        look -- "not done yet" --> act
+    end
+
+    look -- "the environment says the task is done" --> rescued(["Rescued, with a diagnosis on file"])
+    look -- "8 turns or 3 minutes are over" --> lost(["Not rescued. The arm holds, a person decides"])
+
+    classDef llm fill:#76B900,stroke:#3F6212,color:#111111
+    classDef check fill:#E0F2FE,stroke:#0369A1,color:#111111
+    classDef human fill:#FFEDD5,stroke:#C2410C,color:#111111
+    classDef done fill:#FACC15,stroke:#A16207,color:#111111
+    class read,say,act llm
+    class check,look check
+    class person,lost human
+    class run,done,rescued done
+```
+
+It starts where the arm stopped, not from the beginning. It works the way Apple's agent does, a few lines of code at a time, with a look at the result in between. So the slow and expensive way of working becomes the exception instead of the rule. This is one real rescue from the [results](#how-often-does-the-supervisor-save-the-day) below, as the terminal showed it:
+
+<img src="docs/assets/rescue.svg" width="880" alt="Terminal output of a takeover in simulation. The policy says: failed, the gripper closed on nothing. Nemotron 3.5 Super VL takes over, works for four turns and finishes the task in 57 seconds for 1.5 cents. Its diagnosis: the policy missed the cube by a few millimetres and gave up instead of looking again.">
+
+- **A rescue never improves the score of the policy.** Success counts what the file did alone. The rescue is reported next to it, with its diagnosis, its time and its price.
+- **The supervisor does not grade itself.** The environment decides whether the task is done.
+- **Nobody continues after an emergency stop.** Only a policy that failed, crashed, ran out of time or was wrong can be taken over.
+- **It can be anything.** Pass another model with `--supervisor claude_sonnet`, or your own class with `--supervisor package.module:factory`. The class needs a name and a `take_over(case)` method, and it gets the arm through the same safety layer. That is the place for a vision-language-action model. We have not tried one yet.
+
 ## Results
 
 **One task, in simulation:** pick up a 3 cm cube and put it in a 12 cm bowl, at the half speed the real arm starts with. Every number comes from `caap report` or `caap sim run`, and the reports, the policies and the model logs are in [`results/simulation`](results/simulation).
@@ -304,6 +345,17 @@ The loop trains on ten placements, so the honest question is how the same file d
 | Written by Nemotron, default reasoning | 9 of 10 | 45 of 50 | 18.2 s |
 | Written by Claude | 10 of 10 | 45 of 50 | 12.1 s |
 | The baseline in [`policies/seed_policy.py`](policies/seed_policy.py), written outside the loop | 10 of 10 | 49 of 50 | 14.1 s |
+
+### How often does the supervisor save the day?
+
+The policy Nemotron wrote with reasoning off, on the same fifty new placements, once alone and once with the supervisor behind it:
+
+| | Success | Model calls | LLM cost |
+|---|---|---|---|
+| The policy alone | 41 of 50 | 0 | $0 |
+| **The policy with its supervisor** | **49 of 50** | 3.9 on average, in the 9 episodes that needed help | $0.017 per rescue attempt, $0.0031 spread over every episode |
+
+The supervisor was called 9 times and finished the task 8 times. A takeover took 66.6 s at the median, on top of the time the policy had already used. The one it could not save ran out of its three minutes with the cube already in the gripper. All nine takeovers began with a policy that gave up by itself, eight times because the gripper had closed on nothing. A policy that crashes, hangs or is wrong about being done is covered by tests, not by a live run yet. The code and the result of every turn are in [`results/simulation/supervisor`](results/simulation/supervisor/takeovers.md).
 
 ### How to read these numbers
 
@@ -359,11 +411,12 @@ caap run --sim-only --coder nemotron_super_vl_nebius:none   # write, test, revis
 caap report --md --json-report                              # REPORT.md and report.json
 ```
 
-Then ask the two questions from the results section yourself:
+Then ask the three questions from the results section yourself:
 
 ```text
 caap sim run <policy> --seeds 50 --seed-start 100 --speed-scale 0.5     # new placements
 caap baseline agent --backend sim --model nemotron_super_vl_nebius      # the model steers live
+caap sim run <policy> --speed-scale 0.5 --supervisor auto               # failures get a supervisor
 ```
 
 <details>
@@ -377,9 +430,9 @@ caap baseline agent --backend sim --model nemotron_super_vl_nebius      # the mo
 | `caap ping` | makes one model call and prints latency, tokens and cost |
 | `caap robot status`, `jog`, `home`, `teach`, `look` | reads and teaches the arm, always through the safety layer |
 | `caap calib fixed`, `bg`, `spots` | one taped cube spot without vision, or a camera calibration with a measured error |
-| `caap sim run` | runs a policy over random placements and marks it as validated |
+| `caap sim run` | runs a policy over random placements and marks it as validated. `--supervisor auto` lets a model finish what fails |
 | `caap run` | the loop: write, simulate, real trials, speed |
-| `caap real run` | runs a validated policy on the arm, with no model call |
+| `caap real run` | runs a validated policy on the arm. It calls no model unless a trial fails and you press `s` for the supervisor |
 | `caap baseline agent` | measures the live agent with the same model and skills |
 | `caap report` | versions, success, time, tokens and dollars, plus the comparison |
 
@@ -429,6 +482,7 @@ flowchart TD
 - **An emergency stop holds, it never drops.** Esc or Space stops the motion and keeps the arm stiff. Torque is released only at the recorded rest pose. The power switch stays the real emergency stop.
 - **No policy runs on the arm without a person.** `caap run` and `caap real run` refuse to touch the arm without a terminal, and every real trial waits for its own key press. No flag skips either.
 - **The final policy makes no model call.** The same file gives the same decisions for the same measurements, and it can be read before it runs.
+- **The supervisor skips wall 5, so a person stands in for it.** Its code is written on the spot and has never seen the simulator. It still passes the other five walls, moves at half speed at most, and starts on the real arm only after a person presses `s`, every single time. `--supervisor none` switches it off.
 - **Failures are kept.** Every run writes its events, its episodes and the price of every model call, including the ones that went wrong.
 
 ## Models
@@ -437,6 +491,7 @@ flowchart TD
 |---|---|---|
 | Coder | `nvidia/Nemotron-3.5-Super-VL` on Nebius Token Factory | writes and revises the policy, and reads the pictures |
 | Judge | the same model | looks at the photos of a real trial and gives an opinion. The person decides |
+| Supervisor | the same model, with its default reasoning | finishes an episode the policy could not finish, and says why it failed |
 | Live agent | the same model | steers the arm in `caap baseline agent`, for comparison only |
 
 Nemotron 3.5 Super VL has open weights, takes images, and costs $0.30 per million input tokens and $0.90 per million output tokens on Token Factory. A key suffix sets the reasoning effort, so `nemotron_super_vl_nebius:none` turns it off.
@@ -454,13 +509,14 @@ caap/
   backend_sim.py  sim_runner.py    the MuJoCo scene with lag and a noisy camera
   backend_real.py  safety.py       the SO-101 through LeRobot, and the last wall before the motors
   real_runner.py  perception.py    real trials, the cube detector and the bowl check
+  supervisor.py                    who takes over when the policy cannot finish
   agent_loop.py                    the live agent, for a fair comparison
   events.py  ui/  report.py        one event stream, the terminal, the reports
 config/        models, limits, taught poses, camera, the task
 policies/      a baseline policy written outside the loop
 results/       the reports and policies behind the numbers on this page
 docs/          operator guide, runbook, frozen interfaces
-tests/         close to a thousand tests. None of them needs a robot, a key or a network
+tests/         more than 1,200 tests. None of them needs a robot, a key or a network
 ```
 
 A new task is a new file in `config/` plus the skills it needs. The loop, the sandbox, the safety layer and the reports stay the same.
@@ -471,13 +527,16 @@ A new task is a new file in `config/` plus the skills it needs. The loop, the sa
 - One task, one cube, one bowl in a known place.
 - The camera rides on the arm, so the cube is measured once from above. There is no correction during the approach, and an error of about 5 mm remains.
 - A grasp in the simulator is a geometric test, not a contact simulation.
-- A policy cannot rethink its plan in the middle of an episode. It can retry what its code says, or stop and report.
+- A policy cannot rethink its plan in the middle of an episode. It can retry what its code says, or stop and report. The supervisor can rethink, at the price of a model call per turn.
+- A rescue is not a guarantee. The supervisor is a model that works on the spot, and it fails too.
 - A frozen policy is only as good as the skills it calls. CaaP writes the program, not the skills.
 
 ## Roadmap
 
 - The same comparison on the physical arm, with the failures next to the successes.
 - A stricter gate with more placements, and held-out placements in every report.
+- The supervisor's diagnosis as feedback for the next version of the policy, so the same rescue is never needed twice.
+- A vision-language-action model as the supervisor.
 - A second and a third task, to find out how much of the loop really carries over.
 - RoboLab-120 with a held-out protocol, once its public leaderboard accepts submissions again.
 
