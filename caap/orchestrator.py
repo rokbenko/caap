@@ -89,6 +89,7 @@ class LoopOptions:
     judge_label: str = ""
     provider_label: str = ""
     use_notes: bool = True
+    task_facts: str = ""  # measured scene facts for the system prompt (cube size, bowl position ...)
 
     @property
     def sim_pass(self) -> int:
@@ -263,7 +264,17 @@ class _Loop:
             fb = self.prompts.sim_feedback(
                 ver.n, ver.suite, self._budget(it), best_s=self._best_time(), floor_s=self.opt.floor_s
             )
-            prompt = _params_prompt(self.opt.task_text, read_params(src), fb)
+            params = read_params(src)
+            if hasattr(self.prompts, "params_only_prompt"):
+                prompt = self.prompts.params_only_prompt(
+                    self.opt.task_text,
+                    params,
+                    fb,
+                    phase=phase,
+                    notes_md=notes_mod.load_notes(self.deps.notes_path) if self.opt.use_notes else "",
+                )
+            else:
+                prompt = _params_prompt(self.opt.task_text, params, fb)
             text = self._chat([{"role": "user", "content": prompt}], [], "code")
             try:
                 from caap.llm import parse_json_block
@@ -527,12 +538,14 @@ class _Loop:
 
     # -------------------------------------------------------------------------------------- llm
     def _messages(self, phase: str) -> list[dict[str, Any]]:
+        extra = {"task_facts": self.opt.task_facts} if self.opt.task_facts else {}
         system = self.prompts.coder_system(
             task_text=self.opt.task_text,
             phase=phase,
             best_s=self._best_time(),
             floor_s=self.opt.floor_s,
             notes_md=notes_mod.load_notes(self.deps.notes_path) if self.opt.use_notes else "",
+            **extra,
         )
         first = (
             self.prompts.first_request(self.opt.task_text)
