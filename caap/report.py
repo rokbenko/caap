@@ -24,6 +24,7 @@ Claim guard: `to_markdown` and every terminal view format only what is in `Repor
 from __future__ import annotations
 
 import json
+import math
 import re
 import statistics
 from collections import Counter
@@ -166,14 +167,15 @@ def speedup(agent_wall_s: float | None, policy_wall_s: float | None) -> float | 
 
 
 def breakeven(synthesis: float | None, agent_per_episode: float | None, policy_per_episode: float | None) -> float | None:
-    """Episodes after which the one-time synthesis has paid for itself, None when the policy saves
-    nothing per episode (the divisor is zero or negative)."""
+    """Whole episodes after which the one-time synthesis has paid for itself, rounded UP: at a ratio of
+    2.5 two episodes have not repaid it yet, the third does. None when the policy saves nothing per
+    episode (the divisor is zero or negative)."""
     if synthesis is None or agent_per_episode is None or policy_per_episode is None:
         return None
     saved = agent_per_episode - policy_per_episode
     if saved <= 0:
         return None
-    return synthesis / saved
+    return float(math.ceil(synthesis / saved - 1e-9))
 
 
 def project(agent: AgentSummary, price_in: float, price_out: float) -> float | None:
@@ -741,7 +743,7 @@ def to_markdown(report: ReportData) -> str:
 
     method = [
         "Seconds are medians over successful episodes; tokens and dollars per episode are means over every attempt.",
-        "Break-even = synthesis cost / (agent cost per episode - policy cost per episode), undefined when the policy saves nothing.",
+        "Break-even = synthesis cost / (agent cost per episode - policy cost per episode), rounded up to a whole episode, undefined when the policy saves nothing.",
         "Projections reuse the agent's measured token counts at list prices from config/models.yaml and are not measurements.",
     ]
     lines += ["## Notes", ""] + [f"- {n}" for n in (list(report.notes) + method)] + [""]

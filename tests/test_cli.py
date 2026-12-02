@@ -39,6 +39,24 @@ def test_sim_run_can_validate_at_the_arm_speed_scale():
     assert "--speed-scale" in result.output
 
 
+def test_sim_run_can_score_held_out_placements(monkeypatch, tmp_path):
+    """The loop trains on seeds 0 to 9: --seed-start scores a policy on placements it has never seen."""
+    from caap.loop_types import SuiteSummary
+    from caap.sim_runner import SimSuiteRunner
+
+    seen = {}
+
+    def run_suite(self, policy_src, *, seeds, version):
+        seen["seeds"] = list(seeds)
+        return SuiteSummary(version=version, success=5, total=5, median_time_s=14.0)
+
+    monkeypatch.setenv("CAAP_RUNS_DIR", str(tmp_path / "runs"))
+    monkeypatch.setattr(SimSuiteRunner, "run_suite", run_suite)
+    argv = ["--ui", "plain", "sim", "run", "policies/seed_policy.py", "--seeds", "5"]
+    assert runner.invoke(app, argv).exit_code == 0 and seen["seeds"] == [0, 1, 2, 3, 4]
+    assert runner.invoke(app, [*argv, "--seed-start", "100"]).exit_code == 0 and seen["seeds"] == [100, 101, 102, 103, 104]
+
+
 def test_version():
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0

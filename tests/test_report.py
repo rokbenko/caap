@@ -160,8 +160,8 @@ def test_report_math_matches_the_fixture_numbers(tmp_path):
     assert comp is not None
     assert comp.speedup == pytest.approx(95.6 / 7.9)
     assert comp.speedup == pytest.approx(12.1, abs=0.05)
-    assert comp.breakeven_episodes_time == pytest.approx(702 / (95.6 - 7.9))
-    assert comp.breakeven_episodes_usd == pytest.approx(0.018 / 0.031)
+    assert comp.breakeven_episodes_time == 9.0, "702 / 87.7 is 8.005: the ninth episode repays it"
+    assert comp.breakeven_episodes_usd == 1.0
     assert comp.cost_per_1000_agent == pytest.approx(31.0)
     assert comp.cost_per_1000_caap == pytest.approx(0.018)
     (proj,) = comp.projection
@@ -200,7 +200,8 @@ def test_models_carry_roles_and_prices(tmp_path):
 def test_divisors_that_are_not_positive_give_none():
     assert rp.speedup(95.6, 7.9) == pytest.approx(12.101, abs=1e-3)
     assert rp.speedup(None, 7.9) is None and rp.speedup(95.6, None) is None and rp.speedup(95.6, 0) is None
-    assert rp.breakeven(702, 95.6, 7.9) == pytest.approx(8.0, abs=0.01)
+    assert rp.breakeven(0.0208, 0.0084, 0.0) == 3.0, "2.48 rounds UP: two episodes have not repaid it"
+    assert rp.breakeven(8.0, 1.0, 0.0) == 8.0, "an exact ratio stays"
     assert rp.breakeven(702, 7.9, 7.9) is None  # saves nothing
     assert rp.breakeven(702, 5.0, 7.9) is None  # the policy is slower
     assert rp.breakeven(0.018, 0.0, 0.0) is None
@@ -295,7 +296,7 @@ def test_markdown_has_every_section_and_the_numbers(tmp_path):
     text = rp.to_markdown(rp.build_report(make_run(tmp_path)))
     for needle in ("# CaaP report: pick_place_bowl", "## Result", "## One-time synthesis cost", "### Versions",
                    "## A. Live agent vs frozen policy", "## B. Open vs closed coders", "## Models", "## Notes",
-                   "95.6 s", "7.9 s", "12.1x faster", "8 episodes on time", "1 episode on cost", "$31.00",
+                   "95.6 s", "7.9 s", "12.1x faster", "9 episodes on time", "1 episode on cost", "$31.00",
                    "$0.018", "11.7 min", "41.2k / 6.3k", "(projection)", "6/10", "too_fast @ step 3 ×2",
                    "nemotron_super_vl_nebius"):
         assert needle in text, needle

@@ -65,6 +65,14 @@ def sim_run(
     ctx: typer.Context,
     policy: Annotated[Path, typer.Argument(help="Policy file to run.")],
     seeds: Annotated[int, typer.Option("--seeds", help="Randomised cube placements.")] = 10,
+    seed_start: Annotated[
+        int,
+        typer.Option(
+            "--seed-start",
+            min=0,
+            help="First placement seed. The loop trains on 0 to 9, so 100 and up are held-out placements.",
+        ),
+    ] = 0,
     render: Annotated[bool, typer.Option("--render", help="Save failure keyframes.")] = False,
     speed_scale: Annotated[
         Optional[float],
@@ -134,7 +142,7 @@ def sim_run(
     )
     try:
         bus.publish(SimStarted(version=0, seeds=seeds))
-        summary = runner.run_suite(src, seeds=seeds, version=0)
+        summary = runner.run_suite(src, seeds=range(seed_start, seed_start + seeds), version=0)
         passed = summary.total > 0 and summary.success >= SUCCESS_FRACTION * summary.total
         bus.publish(
             SimSummary(
