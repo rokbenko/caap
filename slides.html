@@ -397,7 +397,7 @@ var slides = [
       ${L`<tr><th>Steering live</th><td>${D.onA}</td><td>${sec(D.wall)}</td><td>${dec(get(on, 'agent.calls_per_episode'))}</td><td>${usdOn}</td></tr>`}
       ${L`<tr class="hi"><th>The file it wrote</th><td>${D.onP}</td><td>${sec(D.time)}</td><td>${D.zero}</td><td>${usd(get(on, 'policy.usd_per_episode'))}</td></tr>`}
     </tbody></table>
-    ${L`<p class="arm"><b>On the physical arm:</b> ${D.real} runs, 2 of 3 after one adjustment. A paper ball into a cup, 15 s, no model call.</p>`}
+    ${L`<p class="arm"><b>On the physical arm:</b> ${D.real} runs, 3 of 4 after one adjustment. A paper ball into a cup, 15 s, no model call.</p>`}
     <p class="foot">${L`Writing the file, once: ${D.onMin} minutes and ${usd(get(on, 'synthesis.usd'))}. `}Simulation, one task, one run per row.</p>` },
 
   { win: [173, 203], cls: 'sT', chip: CHIPS.adv, html: `
@@ -469,7 +469,7 @@ var NOTES = [
     L`The file it wrote: ${D.onP}, ${dec(D.time)} seconds, ${D.zero} calls.`,
     L`${D.speed} times faster, because the robot stops waiting.`,
     'Writing it took eleven minutes and ten cents, once. All of this is simulation, one run per row.',
-    L`On the physical arm this afternoon, with a paper ball and a coffee cup, a file Nemotron wrote worked in ${D.real} runs, and in 2 of 3 after I loosened one limit in my own arm code. It called no model.` ],
+    L`On the physical arm this afternoon, with a paper ball and a coffee cup, a file Nemotron wrote worked in ${D.real} runs, and in 3 of 4 after I loosened one limit in my own arm code. It called no model.` ],
   [ 'Second baseline: open against closed. As a pilot, Nemotron loses.',
     L`${D.onA} against ${clA}.`,
     L`As an author inside my loop: ${D.onP} against ${clP} on the training placements.`,
