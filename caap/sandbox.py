@@ -18,10 +18,14 @@ import ast
 import builtins
 import dataclasses
 import math
+import warnings
 from typing import Any, Literal
 
 from caap.skills import SKILL_NAMES
 from caap.types import PlanResult
+
+# `\d` in a string literal makes the compiler print a SyntaxWarning to stderr; for model-written code that is noise
+warnings.filterwarnings("ignore", category=SyntaxWarning, module=r"<(policy|snippet)>")
 
 MAX_SOURCE_CHARS = 20_000
 MAX_ERRORS = 50  # the model sees about a dozen; never build an unbounded list from hostile source
@@ -108,7 +112,7 @@ def check_ast(src: str, mode: Mode = "policy") -> list[str]:
     if len(src) > MAX_SOURCE_CHARS:
         return [f"source is {len(src)} characters; the limit is {MAX_SOURCE_CHARS}"]
     try:
-        tree = ast.parse(src)
+        tree = ast.parse(src, filename="<snippet>" if mode == "snippet" else "<policy>")
     except SyntaxError as exc:
         return [f"line {exc.lineno}: syntax error: {_short(exc.msg)}"]
     except (RecursionError, MemoryError):

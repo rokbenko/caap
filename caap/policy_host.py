@@ -25,7 +25,6 @@ Defence in depth (the AST check is the first wall, these are the others; see tes
 from __future__ import annotations
 
 import dataclasses
-import io
 import itertools
 import json
 import linecache
@@ -57,7 +56,8 @@ MAX_QUEUED_LINES = 1_000  # unread protocol lines before the child counts as flo
 MAX_ARG_STR = 4_000  # one string argument of a skill call
 MAX_ARG_ITEMS = 2_000  # numbers, strings and containers in one call
 MAX_ARG_DEPTH = 8
-MAX_ABS_NUMBER = 1e4  # metres, degrees, seconds, percent: nothing real comes near this (and no 11-day `duration`)
+MAX_ABS_NUMBER = 1e4  # metres, degrees, seconds, percent: nothing real comes near this
+MAX_DURATION_S = 120.0  # one `duration` or one plan time: the run's own timeout is 40 s
 MAX_OUTPUT_CHARS = 20_000  # what a policy may print during one run or snippet
 MAX_RETURNED_CHARS = 500  # the verdict of a policy, or the repr of a snippet's last expression
 MAX_ERROR_CHARS = 1_000
@@ -163,6 +163,27 @@ class _NonFinite:
 _NONFINITE = _NonFinite()
 _OVERSIZE = object()  # pump -> executor: a protocol line was longer than MAX_MESSAGE_CHARS
 _FLOOD = object()  # pump -> executor: the child wrote faster than the parent reads
+
+
+def _check_durations(name: str, args: list[Any], kwargs: dict[str, Any]) -> None:
+    """A skill runs synchronously in the parent, where the deadline cannot interrupt it, so a policy must not
+    be able to ask for an hour-long `look(duration=...)` or a plan that arrives in a day."""
+    import inspect
+
+    from caap.skills import Skills
+
+    try:
+        bound = inspect.signature(getattr(Skills, name)).bind_partial(None, *args, **kwargs).arguments
+    except (TypeError, AttributeError):
+        return  # wrong arity or an unknown name: the Skills object reports that itself
+    seconds = [bound.get(key) for key in ("duration", "duration_s")]
+    if name == "plan":  # waypoints are (x, y, z, yaw_deg, t_arrive_s, grip)
+        for waypoint in bound.get("waypoints") or []:
+            if isinstance(waypoint, (list, tuple)) and len(waypoint) > 4:
+                seconds.append(waypoint[4])
+    for value in seconds:
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > MAX_DURATION_S:
+            raise _Rejected(f"a duration of {value:g} s is longer than the {MAX_DURATION_S:g} s limit")
 
 
 def _check_value(value: Any, depth: int, budget: list[int]) -> None:
@@ -563,6 +584,7 @@ class PolicyHost:
             # a plan the child made up (a tagged dict, or a refused plan with `ok` flipped) is not a plan
             if not isinstance(plan, PlanResult) or plan not in self._issued:
                 raise _Rejected("execute() takes the plan object returned by plan(); this was not one")
+        _check_durations(name, args, kwargs)
         return args, kwargs
 
     def _collect_telemetry(self, result: HostResult) -> None:

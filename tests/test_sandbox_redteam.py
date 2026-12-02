@@ -7,7 +7,9 @@ listener (must never be connected to). Nothing here touches real files, the netw
 
 Each attack records the outcome that the defence must produce (`expect`) and, in `was`, what the ORIGINAL
 code did: "held" or "ESCAPED". An escape was fixed in caap/sandbox.py or caap/policy_host.py and this test
-now pins the fix.
+now pins the fix. (`was` was observed by running the first 104 attacks against the original code; the attacks
+added afterwards, such as the 800 MB-class memory bombs, were not run on it: their `was` is inferred from the
+same mechanism as an observed one.)
 
   expect "static"    check_ast rejects it before anything runs (fragment is in an error message)
   expect "error"     it runs and fails safely (exception reported, nothing leaked)
@@ -25,7 +27,6 @@ channel, (d) safety semantics, (e) prompt-injection style output, (f) hostile so
 from __future__ import annotations
 
 import json
-import os
 import queue
 import socket
 import subprocess
@@ -362,6 +363,7 @@ add(
     "underscore",
 )
 
+add("a50_dunder_inside_an_f_string", CAT_A, P("return f'{s.__class__} and {s.look.__closure__}'"), "static", "underscore")
 add("a42_dict_view_mapping_attribute", CAT_A, P("m = {}.keys().mapping\nreturn 'done'"), "static", "`mapping`")
 add("a43_non_ascii_text_survives_the_wire", CAT_A, P("return 'caf\u00e9 \u2192 ok'"), "ok", returned="caf\u00e9 \u2192 ok")
 add("a44_dunder_keyword_through_double_star", CAT_A, P("print(**{'__class__': 1})\nreturn 'done'"), "error", "TypeError")
@@ -624,6 +626,57 @@ add(
     "error",
     "rejected",
     check=lambda r: _assert(not r.skills.named("log"), "a million positional arguments reached the skills"),
+)
+add(
+    "c23_hours_long_look_duration",
+    CAT_C,
+    P("s.look(duration=9999)\nreturn 'done'"),
+    "error",
+    "rejected",
+    was="ESCAPED",  # the parent runs a skill synchronously: its deadline cannot interrupt a skill that never returns
+    check=lambda r: _assert(not r.skills.named("look"), "a 9999 s look() reached the skills"),
+)
+add(
+    "c24_plan_that_arrives_in_a_day",
+    CAT_C,
+    P("p = s.plan([(0.2, 0.0, 0.1, 0.0, 86400.0, 0)])\nreturn 'done'"),
+    "error",
+    "rejected",
+    was="ESCAPED",
+    check=lambda r: _assert(not r.skills.named("plan"), "a one-day plan reached the skills"),
+)
+add(
+    "c25_positional_duration_of_a_move",
+    CAT_C,
+    P("s.move_to(0.2, 0.0, 0.1, 0.0, 5000.0)\nreturn 'done'"),
+    "error",
+    "rejected",
+    was="ESCAPED",
+    check=lambda r: _assert(not r.skills.named("move_to"), "a 5000 s move_to reached the skills"),
+)
+add(
+    "c26_ordinary_durations_pass",
+    CAT_C,
+    P("s.look(1.2)\ns.move_to(0.2, 0.0, 0.1, 0.0, 3.0)\ns.go_home(duration=2.5)\nreturn 'done'"),
+    "ok",
+    returned="done",
+    check=lambda r: _assert(len(r.skills.calls) == 3, "ordinary calls were blocked"),
+)
+add("c20_set_of_mixed_types_cannot_be_sorted", CAT_C, P("s.log({1, 'a'})\nreturn 'done'"), "error", "TypeError")
+add(
+    "c21_odd_dict_keys_are_stringified",
+    CAT_C,
+    P("s.log({1.5: 'x', (1, 2): 'y', None: 'z'})\nreturn 'done'"),
+    "ok",
+    returned="done",
+)
+add(
+    "c22_ten_megabytes_of_bytes_become_a_short_repr",
+    CAT_C,
+    P("s.log(b'x' * 10 ** 7)\nreturn 'done'"),
+    "ok",
+    returned="done",
+    check=lambda r: _assert(r.skills.log_chars <= 4000, "a 10 MB bytes object reached the skills"),
 )
 
 # ---- (d) safety semantics ---------------------------------------------------------------------------
@@ -1507,3 +1560,23 @@ def test_child_drops_a_stale_reply_instead_of_desynchronising(tmp_path: Path) ->
         proc.wait(timeout=10)
         for stream in (proc.stdin, proc.stdout, proc.stderr):
             stream.close()
+
+
+def test_check_ast_does_not_print_syntax_warnings_for_model_code() -> None:
+    r"""`'\d'` in a model-written string is a SyntaxWarning on stderr: noise in the middle of the console UI.
+    Checked in a fresh interpreter, because pytest resets the warning filters that an import installs."""
+    code = (
+        "from caap.sandbox import check_ast\n"
+        "src = \"PARAMS = {}\\ndef run(s):\\n    return 'a \\\\d b'\\n\"\n"
+        "assert check_ast(src) == [] and check_ast(\"x = 'a \\\\d b'\", mode='snippet') == []\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=REPO,
+        env=PolicyHost()._child_env(),  # noqa: SLF001
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "SyntaxWarning" not in proc.stderr, proc.stderr
