@@ -22,7 +22,9 @@ def judge_trial(
     images = [img for img in images if img]
     if not images:
         return None, "no images to judge"
-    messages = [{"role": "user", "content": prompts.judge_prompt(task_text)}]
+    # one image is the AFTER picture alone (the caller never sends a BEFORE picture by itself)
+    labels = ("BEFORE", "AFTER") if len(images) >= 2 else ("AFTER",)
+    messages = [{"role": "user", "content": prompts.judge_prompt(task_text, labels=labels)}]
     try:
         result = llm.chat(
             role,

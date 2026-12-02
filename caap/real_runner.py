@@ -64,8 +64,10 @@ class RealTrialRunner:
             ["r", "q"],
             f"Trial {index}/{budget} (v{version}): put the cube in the spawn area, then press r to run, q to end the run",
         )
-        if key == "q":
-            raise OperatorQuit("the operator ended the run")
+        if key != "r":  # q, or no console to ask on (None): without the operator's r nothing moves
+            raise OperatorQuit(
+                "the operator ended the run" if key == "q" else "no console to confirm the trial on"
+            )
         # The BEFORE picture: the arm goes to LOOK first (not timed), then the episode clock starts.
         before = self._look_and_capture()
         self.backend.reset(seed=index)
@@ -75,7 +77,7 @@ class RealTrialRunner:
         tele = _telemetry(skills)
         self._end_episode_clock()
         if result.safety_stop or tele.get("safety_stop"):
-            raise SafetyStop(result.error or "safety stop during the policy")
+            raise self._stop(result.error)
 
         # The AFTER picture and the deterministic verdict, from the CHECK pose (a short move).
         vision_ok: bool | None = None
@@ -98,7 +100,7 @@ class RealTrialRunner:
         before_png = self._png(before)
         after_png = self._png(after)
         vl_ok, vl_reason = (None, None)
-        if self.judge:
+        if self.judge and after_png:  # without the AFTER picture there is nothing to judge
             vl_ok, vl_reason = judge_trial(
                 self.llm, self.prompts, self.task_text, [b for b in (before_png, after_png) if b]
             )
@@ -106,6 +108,9 @@ class RealTrialRunner:
         human = self._operator_verdict(vision_ok, vl_ok, vl_reason)
         success = (human == "y") if human in ("y", "n") else bool(vision_ok)
         track = _getattr(_getattr(self.backend, "safety", None), "max_track_err_deg", None)
+        grasp = tele.get("grasp_opening")  # 0.0 means the jaws closed on nothing: keep it
+        if grasp is None:
+            grasp = _getattr(self.backend, "gripper_at_grasp", None)
         duration = tele.get("wall_s") or result.wall_s
         record = EpisodeRecord(
             mode="policy",
@@ -133,7 +138,7 @@ class RealTrialRunner:
             duration_s=float(duration) if duration else None,
             track_err_deg=float(track) if track is not None else None,
             xy_offset_cm=_getattr(self.backend, "xy_offset_cm", None),
-            gripper_at_grasp=tele.get("grasp_opening") or _getattr(self.backend, "gripper_at_grasp", None),
+            gripper_at_grasp=grasp,
             recoveries=int(tele.get("recoveries") or 0),
             segments=dict(result.marks or tele.get("marks") or {}),
             error=error,
@@ -153,6 +158,14 @@ class RealTrialRunner:
             raise
         except Exception:
             return None  # no BEFORE picture is not a reason to stop; the policy looks by itself
+
+    def _stop(self, error: str | None) -> SafetyStop:
+        """The stop that ended the policy: the safety layer's own latched trip when there is one (it
+        says why: estop, sigint, timeout, tracking ...), else a plain SafetyStop."""
+        latched = _getattr(_getattr(self.backend, "safety", None), "stopped", None)
+        if isinstance(latched, SafetyStop):
+            return latched
+        return SafetyStop(error or "safety stop during the policy")
 
     def _end_episode_clock(self) -> None:
         safety = _getattr(self.backend, "safety", None)
