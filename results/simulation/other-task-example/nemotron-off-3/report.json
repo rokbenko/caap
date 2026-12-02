@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-02T12:23:47+01:00",
+  "illustrative": false,
+  "task": {
+    "name": "pick_place_bowl",
+    "text": "Pick up the cube and put it in the bowl.",
+    "coder": "Nemotron 3.5 Super VL via Nebius Token Factory (reasoning none)",
+    "judge": "Nemotron 3.5 Super VL via Nebius Token Factory"
+  },
+  "models": [
+    {
+      "key": "nemotron_super_vl_nebius:none",
+      "id": "nemotron_super_vl_nebius:none",
+      "provider": "",
+      "open_weights": false,
+      "role": "coder",
+      "price_in": null,
+      "price_out": null
+    }
+  ],
+  "synthesis": {
+    "minutes": 1.7013009508450827,
+    "iterations": 5,
+    "sim_runs": 5,
+    "real_trials": 0,
+    "llm_calls": 5,
+    "tokens_in": 25635,
+    "tokens_out": 6352,
+    "usd": 0.0134073,
+    "versions": [
+      {
+        "version": 1,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "joint_limit@0": 10
+        },
+        "changes": [
+          "look() then detect_cube() to get the cube pose, then refine_cube() for a precise grasp target",
+          "approach the cube from above at a safe hover height, then descend to grasp",
+          "close the gripper, verify with is_holding(), lift the cube straight up",
+          "move to the bowl centre, lower the cube into the bowl, open the gripper",
+          "return to HOME and confirm cube_in_bowl() before returning \"done\""
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0018879
+      },
+      {
+        "version": 2,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "joint_limit@0": 20
+        },
+        "changes": [
+          "Removed the initial move to current TCP hover that hit joint_limit@0; now go straight from HOME to above the cube",
+          "Added a fallback: if refine_cube() returns None, use the raw detect_cube() result as the grasp target",
+          "Kept the rest of the sequence: descend, grasp, lift, transport to bowl, release, retract, go_home, verify cube_in_bowl()"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0024216
+      },
+      {
+        "version": 3,
+        "phase": "correctness",
+        "sim_success": 9,
+        "sim_total": 10,
+        "median_time_s": 16.84,
+        "refusals": {
+          "too_fast@0": 32
+        },
+        "changes": [
+          "Added a pre-grasp safety check: if the gripper is not open, open it before moving",
+          "Reduced hover_z to 0.10 m to keep the arm in a safer joint configuration",
+          "Increased t_approach to 2.5 s to give the planner more time and avoid joint_limit refusals",
+          "Added a status check after the approach move; if an error is reported, call recover() once and continue"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0029682
+      },
+      {
+        "version": 4,
+        "phase": "correctness",
+        "sim_success": 9,
+        "sim_total": 10,
+        "median_time_s": 17.66,
+        "refusals": {
+          "too_fast@0": 30
+        },
+        "changes": [
+          "Increased t_approach to 3.0 s and t_transport to 2.0 s to eliminate too_fast refusals",
+          "Added a fallback: if the grasp fails, lift back to hover, re-open the gripper, and try descending to grasp once more",
+          "Kept the rest of the sequence unchanged: descend, grasp, lift, transport to bowl, release, retract, go_home, verify cube_in_bowl()"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0030495
+      },
+      {
+        "version": 5,
+        "phase": "correctness",
+        "sim_success": 9,
+        "sim_total": 10,
+        "median_time_s": 19.52,
+        "refusals": {
+          "too_fast@0": 31
+        },
+        "changes": [
+          "Increased t_approach to 4.0 s and t_transport to 3.0 s to eliminate too_fast refusals",
+          "Added a second grasp retry (3 total attempts) with lift and re-open between attempts",
+          "Kept the rest of the sequence unchanged: descend, grasp, lift, transport to bowl, release, retract, go_home, verify cube_in_bowl()"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0030801
+      }
+    ]
+  },
+  "policy": {
+    "path": "runs/20261202-122204-pick_place_bowl/policy_final.py",
+    "sim_success": 9,
+    "sim_total": 10,
+    "real_success": 0,
+    "real_total": 0,
+    "median_time_s": 16.84,
+    "first_time_s": 16.84,
+    "floor_s": null,
+    "llm_calls": 0,
+    "usd_per_episode": 0.0
+  },
+  "agent": null,
+  "compare": null,
+  "bench": null,
+  "assets": {
+    "run_dir": "runs/20261202-122204-pick_place_bowl",
+    "videos": {},
+    "images": {},
+    "terminal_svg": null,
+    "events_jsonl": "runs/20261202-122204-pick_place_bowl/events.jsonl"
+  },
+  "notes": [
+    "no live-agent baseline found: comparison A is omitted (run `caap baseline agent`)"
+  ]
+}

@@ -1,0 +1,840 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-02T12:27:27+01:00",
+  "illustrative": false,
+  "task": {
+    "name": "pick_place_bowl",
+    "text": "Pick up the cube and put it in the bowl.",
+    "coder": "Claude Sonnet 5.5 via Anthropic API",
+    "judge": "Nemotron 3.5 Super VL via Nebius Token Factory"
+  },
+  "models": [
+    {
+      "key": "claude_sonnet",
+      "id": "claude-sonnet-5-5",
+      "provider": "anthropic",
+      "open_weights": false,
+      "role": "coder, agent",
+      "price_in": 2.0,
+      "price_out": 10.0
+    }
+  ],
+  "synthesis": {
+    "minutes": 1.8235005895296732,
+    "iterations": 4,
+    "sim_runs": 4,
+    "real_trials": 0,
+    "llm_calls": 4,
+    "tokens_in": 28382,
+    "tokens_out": 10534,
+    "usd": 0.162104,
+    "versions": [
+      {
+        "version": 1,
+        "phase": "correctness",
+        "sim_success": 8,
+        "sim_total": 10,
+        "median_time_s": 13.54,
+        "refusals": {
+          "too_fast@0": 40,
+          "joint_limit@0": 8
+        },
+        "changes": [
+          "First version, so this is the plan. Look, then refine_cube to hover above the cube with the jaws open, descend and grasp at the detected yaw, lift, carry over the bowl, release, go home.",
+          "Every motion goes through a go() helper that plans first and, on too_fast, stretches the times and retries, at most twice. After that it falls back to move_to.",
+          "The grasp is verified with is_holding(). If the gripper closed on nothing, it reopens and retries once from a fresh look.",
+          "The cube is released high over the bowl centre, above the 4 cm walls (release z 0.09). Then the arm goes home and cube_in_bowl() decides the result.",
+          "All tunables (heights, times, offsets, force) are in PARAMS, with x_off and y_off defaulting to 0."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.024408
+      },
+      {
+        "version": 2,
+        "phase": "correctness",
+        "sim_success": 10,
+        "sim_total": 10,
+        "median_time_s": 13.1,
+        "refusals": {
+          "too_fast@0": 21
+        },
+        "changes": [
+          "Seeds 2 and 3 had joint_limit refusals on the lift, both with the cube near the base (x≈0.16–0.18). A tip height of 0.13 m is not reachable there with the gripper pointing down. I lowered lift_z to 0.08 m, which still clears the 4 cm walls with the cube held.",
+          "If the lift is still refused with joint_limit, lift_go retries at the lower heights in lift_z_fallbacks (two retries at most) before failing.",
+          "The go() helper now also repairs joint_limit by lowering the waypoint heights.",
+          "Initial step times are longer (descend 1.1 s, transport 1.8 s) to cut the 40 too_fast refusals.",
+          "The rest is unchanged: 8/10 seeds already succeeded, so I left the grasp and release logic alone."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.041112
+      },
+      {
+        "version": 3,
+        "phase": "speed",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 94,
+          "too_fast@1": 2
+        },
+        "changes": [
+          "Merged the lift and the transport into one two-waypoint plan. The last waypoint carries grip 0, so the jaws open during the final approach over the bowl. The separate release step is gone unless the gripper still reads closed.",
+          "Shortened the look to 0.6 s and the hover height to 0.04 m. This cuts the approach and descent time, since the 1.4 s detect and 2.36 s approach segments were the slow front end.",
+          "The descent to the grasp is now 0.5 s, the gripper opens to 60 in 0.2 s and closes in 0.3 s, and the lift and transport times are tighter. too_fast refusals cost no robot time, so aggressive first guesses are fine, and time_stretch is 1.25 so a repair adds little.",
+          "Kept the proven safety logic: lift_z of 0.08 m with fallbacks for the joint limit near the base, the is_holding check with one retry, and the status check. 10/10 sim success is the baseline to protect.",
+          "go_home is asked for a short duration and the speed limit stretches it as needed. Home was the slowest segment, at 3.6 s."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": false,
+        "usd": 0.051618
+      },
+      {
+        "version": 4,
+        "phase": "speed",
+        "sim_success": 10,
+        "sim_total": 10,
+        "median_time_s": 12.32,
+        "refusals": {
+          "too_fast@0": 41
+        },
+        "changes": [
+          "The merged candidate scored 0/10, and I can't tell which of its changes caused that. I went back to the accepted version's logic and changed only a few timing PARAMS.",
+          "Reverted the risky edits: hover height 0.07 m, jaws at 100, release as a separate open at the bowl, and the default go_home. Any of these could have broken the grasp or the drop.",
+          "Shortened t_descend from 1.1 to 0.8 s, t_lift from 0.9 to 0.7 s, t_transport from 1.8 to 1.4 s, and t_look from 1.0 to 0.6 s. A too_fast refusal costs no robot time, and time_stretch is 1.25, so a repair adds little.",
+          "Kept the proven safety logic: lift_z of 0.08 m with fallbacks for the joint limit near the base, the is_holding retry, and the status check."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.044966
+      }
+    ]
+  },
+  "policy": {
+    "path": "runs/20261202-114250-pick_place_bowl/policy_final.py",
+    "sim_success": 10,
+    "sim_total": 10,
+    "real_success": 0,
+    "real_total": 0,
+    "median_time_s": 12.32,
+    "first_time_s": 13.1,
+    "floor_s": null,
+    "llm_calls": 0,
+    "usd_per_episode": 0.0
+  },
+  "agent": {
+    "model_key": "claude_sonnet",
+    "backend": "sim",
+    "episodes": 10,
+    "successes": 10,
+    "median_wall_s": 21.116500000000002,
+    "median_llm_s": 7.6545,
+    "median_motion_s": 13.32,
+    "calls_per_episode": 3.7,
+    "tokens_in_per_episode": 10914.3,
+    "tokens_out_per_episode": 1093.0,
+    "usd_per_episode": 0.0327586,
+    "rows": [
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 19.851,
+        "llm_s": 8.511,
+        "motion_s": 11.34,
+        "llm_calls": 3,
+        "tokens_in": 8706,
+        "tokens_out": 729,
+        "usd": 0.024701999999999998,
+        "version": "agent-2e38578b",
+        "model_key": "claude_sonnet",
+        "seed": 0,
+        "placement": "seed0",
+        "refusals": [
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 3,
+          "max_turns": 10,
+          "wall_cap_s": 150.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 3,
+          "reasoning_tokens": 0,
+          "models": {
+            "claude_sonnet": 3
+          },
+          "model_ids": [
+            "claude-sonnet-5-5"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 1,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 3.965,
+              "motion_s": 3.06,
+              "snippet": "s.mark(\"detect\")\nfound = s.look(1.0)\nd = s.detect_cube()\ns.log(f\"found={found} det={d} bowl={s.bowl_pose()}\")\nif d is not None:\n    r = s.refine_cube(0.08)\n    s.log(f\"refined={r}\")\n    print(found, d, r, s.bowl_pose(), s.tcp())\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.214, 0.045) yaw 13.8 [t=1.40s] found=True det=[0.21381447906322548, 0.04503449754758799, 13.810612034650575] bowl=[0.22, -0.08] [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 61 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.01 s [t=3.06s] refine_cube: cube at (0.21..."
+            },
+            {
+              "turn": 2,
+              "llm_s": 3.222,
+              "motion_s": 4.0,
+              "snippet": "s.mark(\"grasp\")\ns.open_gripper(100)\nok1 = s.move_to(0.214, 0.045, 0.015, 13.8, 1.5)\nw = s.close_gripper(60)\ns.mark(\"lift\")\nok2 = s.move_to(0.214, 0.045, 0.10, 13.8, 1.5)\ns.log(f\"ok1={ok1} w={w} ok2={ok2} holding={s.is_holding()}\")\n",
+              "result": "ok log: [t=5.56s] close_gripper: opening 18.9 [t=7.06s] ok1=True w=18.864068092013717 ok2=True holding=True robot time this turn: 4.0 s"
+            },
+            {
+              "turn": 3,
+              "llm_s": 1.323,
+              "motion_s": 3.04,
+              "snippet": "s.mark(\"transport\")\nok3 = s.move_to(0.22, -0.08, 0.10, 13.8, 1.5)\ns.mark(\"release\")\nok4 = s.move_to(0.22, -0.08, 0.06, 13.8, 1.0)\ns.open_gripper(100)\ns.log(f\"ok3={ok3} ok4={ok4}\")\n",
+              "result": "ok log: [t=10.10s] ok3=True ok4=True robot time this turn: 3.0 s",
+              "home_s": 1.24
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 22.382,
+        "llm_s": 8.982,
+        "motion_s": 13.4,
+        "llm_calls": 3,
+        "tokens_in": 8636,
+        "tokens_out": 971,
+        "usd": 0.026982,
+        "version": "agent-2e38578b",
+        "model_key": "claude_sonnet",
+        "seed": 1,
+        "placement": "seed1",
+        "refusals": [
+          "too_fast@0",
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 3,
+          "max_turns": 10,
+          "wall_cap_s": 150.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 3,
+          "reasoning_tokens": 0,
+          "models": {
+            "claude_sonnet": 3
+          },
+          "model_ids": [
+            "claude-sonnet-5-5"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 2,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.488,
+              "motion_s": 3.06,
+              "snippet": "s.mark(\"detect\")\nfound = s.look()\nd = s.detect_cube()\ns.log(f\"found={found} det={d} bowl={s.bowl_pose()}\")\nif d is not None:\n    r = s.refine_cube(0.08)\n    s.log(f\"refined={r} tcp={s.tcp()}\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.202, 0.091) yaw -40.0 [t=1.40s] found=True det=[0.20154800948263193, 0.09101596561416365, -39.962841050003135] bowl=[0.22, -0.08] [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 66 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.10 s [t=3.06s] refine_cube: cube at (0...."
+            },
+            {
+              "turn": 2,
+              "llm_s": 4.096,
+              "motion_s": 2.5,
+              "snippet": "s.mark(\"approach\")\ns.open_gripper(100)\ns.move_to(0.2015, 0.091, 0.015, -40.0, 1.5)\ns.mark(\"grasp\")\nw = s.close_gripper()\ns.log(f\"closed width={w} holding={s.is_holding()}\")\ns.mark(\"lift\")\ns.move_to(0.2015, 0.091, 0.10, -40.0, 1.2)\n",
+              "result": "ok value: False log: [t=5.56s] close_gripper: opening 18.9 [t=5.56s] closed width=18.858106907663203 holding=True [t=5.56s] plan refused: refused too_fast at step 0 (wrist_flex): wrist_flex would move at 61 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.23 s plan refusals this turn (reason@step): too_fast@0 robot time this turn: 2.5 s"
+            },
+            {
+              "turn": 3,
+              "llm_s": 3.397,
+              "motion_s": 6.54,
+              "snippet": "s.mark(\"lift\")\na = s.move_to(0.2015, 0.091, 0.10, -40.0, 2.0)\ns.mark(\"transport\")\nb = s.move_to(0.22, -0.08, 0.10, -40.0, 2.5)\ns.mark(\"release\")\nc = s.move_to(0.22, -0.08, 0.07, -40.0, 1.5)\ns.open_gripper(100)\ns.log(f\"a={a} b={b} c={c} holding={s.is_holding()}\")\n",
+              "result": "ok log: [t=12.10s] a=True b=True c=True holding=False robot time this turn: 6.5 s",
+              "home_s": 1.3
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 45.862,
+        "llm_s": 21.302,
+        "motion_s": 24.56,
+        "llm_calls": 5,
+        "tokens_in": 15510,
+        "tokens_out": 2389,
+        "usd": 0.05491,
+        "version": "agent-2e38578b",
+        "model_key": "claude_sonnet",
+        "seed": 2,
+        "placement": "seed2",
+        "refusals": [
+          "joint_limit@0",
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 5,
+          "max_turns": 10,
+          "wall_cap_s": 150.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 5,
+          "reasoning_tokens": 0,
+          "models": {
+            "claude_sonnet": 5
+          },
+          "model_ids": [
+            "claude-sonnet-5-5"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 3,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.925,
+              "motion_s": 2.66,
+              "snippet": "s.mark(\"detect\")\nfound = s.look()\nd = s.detect_cube()\ns.log(f\"found={found} det={d} bowl={s.bowl_pose()}\")\nif d is not None:\n    r = s.refine_cube(0.08)\n    s.log(f\"refined={r}\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.175, 0.045) yaw 24.6 [t=1.40s] found=True det=[0.17525928506682295, 0.04493777966429836, 24.571952811454366] bowl=[0.22, -0.08] [t=2.66s] refine_cube: cube at (0.175, 0.045) yaw 24.6 [t=2.66s] refined=[0.17525928506682295, 0.04493777966429836, 24.571952811454366] robot time this turn: 2.7 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 5.071,
+              "motion_s": 3.04,
+              "snippet": "s.mark(\"approach\")\ns.open_gripper()\ns.move_to(0.175, 0.045, 0.02, 24.6, 1.5)\ns.mark(\"grasp\")\nw = s.close_gripper()\ns.mark(\"lift\")\ns.move_to(0.175, 0.045, 0.12, 24.6, 1.0)\ns.mark(\"transport\")\nbx, by = s.bowl_pose()\ns.move_to(bx, by, 0.12, 0.0, 1.5)\ns.mark(\"release\")\ns.open_gripper()\n",
+              "result": "ok log: [t=5.16s] close_gripper: opening 18.9 [t=5.16s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.1 deg, allowed [-90, 90]; change the target position or yaw [t=5.16s] plan refused: refused too_fast at step 0 (elbow_flex): elbow_flex would move at 80 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.99 s plan r..."
+            },
+            {
+              "turn": 3,
+              "llm_s": 4.532,
+              "motion_s": 4.5,
+              "snippet": "s.log(f\"holding={s.is_holding()} grip={s.gripper()} tcp={s.tcp()}\")\nok1 = s.move_to(0.19, 0.045, 0.07, 24.6, 1.5)\ns.log(f\"lift ok={ok1}\")\nbx, by = s.bowl_pose()\nok2 = s.move_to(bx, by, 0.09, 0.0, 3.0)\ns.log(f\"transport ok={ok2} tcp={s.tcp()}\")\n",
+              "result": "ok log: [t=5.70s] holding=False grip=97.86912811551177 tcp=[0.17491303096830393, 0.04496619094714503, 0.019953022008677365, -155.39943173014498] [t=7.20s] lift ok=True [t=10.20s] transport ok=True tcp=[0.2199011010793347, -0.07983418217226879, 0.08984663758592823, -179.96859253306894] robot time this turn: 4.5 s"
+            },
+            {
+              "turn": 4,
+              "llm_s": 6.415,
+              "motion_s": 8.32,
+              "snippet": "found = s.look()\nd = s.detect_cube()\ns.log(f\"found={found} det={d}\")\nif d is not None:\n    x, y, yaw = d\n    s.move_to(x, y, 0.07, yaw, 2.5)\n    s.move_to(x, y, 0.02, yaw, 1.5)\n    w = s.close_gripper()\n    s.log(f\"grip w={w} holding={s.is_holding()}\")\n    s.move_to(x + 0.015, y, 0.07, yaw, 2.0)\n",
+              "result": "ok log: [t=10.20s] move stretched from 1.00 s to 1.31 s (speed limit) [t=11.92s] look: cube at (0.177, 0.050) yaw 23.3 [t=11.92s] found=True det=[0.1769281830595393, 0.049530885447307216, 23.25631975634839] [t=16.52s] close_gripper: opening 18.9 [t=16.52s] grip w=18.863055632069234 holding=True robot time this turn: 8.3 s"
+            },
+            {
+              "turn": 5,
+              "llm_s": 3.358,
+              "motion_s": 4.94,
+              "snippet": "s.mark(\"transport\")\nbx, by = s.bowl_pose()\nok = s.move_to(bx, by, 0.09, 0.0, 3.0)\ns.log(f\"transport ok={ok} holding={s.is_holding()} tcp={s.tcp()}\")\nif ok:\n    s.mark(\"release\")\n    s.open_gripper()\n    s.log(f\"in bowl={s.cube_in_bowl()}\")\n",
+              "result": "ok log: [t=21.52s] transport ok=True holding=True tcp=[0.2199029970097613, -0.0798294563159469, 0.08984663768381539, -179.97040780241102] [t=22.06s] move stretched from 1.00 s to 1.08 s (speed limit) [t=23.46s] cube_in_bowl: True [t=23.46s] in bowl=True robot time this turn: 4.9 s",
+              "home_s": 1.1
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 18.081,
+        "llm_s": 4.981,
+        "motion_s": 13.1,
+        "llm_calls": 3,
+        "tokens_in": 8357,
+        "tokens_out": 574,
+        "usd": 0.022454000000000002,
+        "version": "agent-2e38578b",
+        "model_key": "claude_sonnet",
+        "seed": 3,
+        "placement": "seed3",
+        "refusals": [
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 3,
+          "max_turns": 10,
+          "wall_cap_s": 150.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 3,
+          "reasoning_tokens": 0,
+          "models": {
+            "claude_sonnet": 3
+          },
+          "model_ids": [
+            "claude-sonnet-5-5"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 4,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.321,
+              "motion_s": 1.4,
+              "snippet": "s.mark(\"detect\")\nfound = s.look(1.0)\nd = s.detect_cube() if found else None\ns.log(f\"found={found} det={d} bowl={s.bowl_pose()}\")\nprint(found, d, s.bowl_pose())\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.158, 0.035) yaw 17.8 [t=1.40s] found=True det=[0.15762438976543697, 0.03539595811273157, 17.789604979681798] bowl=[0.22, -0.08] True [0.15762438976543697, 0.03539595811273157, 17.789604979681798] [0.22, -0.08] robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 1.85,
+              "motion_s": 4.66,
+              "snippet": "s.mark(\"approach\")\nr = s.refine_cube(0.06)\ns.log(f\"refined={r}\")\nif r is not None:\n    x, y, yaw = r\n    s.open_gripper(100)\n    s.move_to(x, y, 0.06, yaw, 1.0)\n    s.mark(\"grasp\")\n    s.move_to(x, y, 0.012, yaw, 1.0)\n    f = s.close_gripper(60)\n    s.log(f\"closed={f} holding={s.is_holding()}\")\n    print(r, f, s.is_holding())\n",
+              "result": "ok log: [t=1.40s] plan refused: refused too_fast at step 0 (elbow_flex): elbow_flex would move at 74 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.24 s [t=3.06s] refine_cube: cube at (0.158, 0.035) yaw 17.8 [t=3.06s] refined=[0.15762438976543697, 0.03539595811273157, 17.789604979681798] [t=6.06s] close_gripper: opening 18.9 [t=6.06s] closed=18.863..."
+            },
+            {
+              "turn": 3,
+              "llm_s": 1.81,
+              "motion_s": 5.94,
+              "snippet": "s.mark(\"lift\")\nx0, y0, z0, yaw0 = s.tcp()\ns.move_to(x0, y0, 0.08, yaw0, 1.0)\ns.mark(\"transport\")\nbx, by = s.bowl_pose()\ns.move_to(bx, by, 0.08, yaw0, 2.0)\ns.mark(\"release\")\ns.move_to(bx, by, 0.06, yaw0, 1.0)\ns.open_gripper(100)\ns.log(f\"tcp={s.tcp()} in_bowl={s.cube_in_bowl()}\")\n",
+              "result": "ok log: [t=10.60s] move stretched from 1.00 s to 1.10 s (speed limit) [t=12.00s] cube_in_bowl: True [t=12.00s] tcp=[0.21991481313490083, -0.07996482810985824, 0.05991269775316427, -162.20315289797043] in_bowl=True robot time this turn: 5.9 s",
+              "home_s": 1.1
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 18.809,
+        "llm_s": 6.089,
+        "motion_s": 12.72,
+        "llm_calls": 2,
+        "tokens_in": 5470,
+        "tokens_out": 608,
+        "usd": 0.01702,
+        "version": "agent-2e38578b",
+        "model_key": "claude_sonnet",
+        "seed": 4,
+        "placement": "seed4",
+        "refusals": [
+          "too_fast@0",
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 2,
+          "max_turns": 10,
+          "wall_cap_s": 150.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 2,
+          "reasoning_tokens": 0,
+          "models": {
+            "claude_sonnet": 2
+          },
+          "model_ids": [
+            "claude-sonnet-5-5"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 5,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 2.258,
+              "motion_s": 3.66,
+              "snippet": "s.mark(\"detect\")\nfound = s.look()\nd = s.detect_cube()\ns.log(f\"found={found} det={d} bowl={s.bowl_pose()}\")\nif d is not None:\n    s.mark(\"approach\")\n    r = s.refine_cube(0.08)\n    s.log(f\"refined={r}\")\n    print(r)\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.244, 0.064) yaw -9.5 [t=1.40s] found=True det=[0.2436047327581154, 0.0641609633498388, -9.508669229249065] bowl=[0.22, -0.08] [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 96 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.60 s [t=1.40s] plan refused: refused too_fa..."
+            },
+            {
+              "turn": 2,
+              "llm_s": 3.831,
+              "motion_s": 7.84,
+              "snippet": "s.mark(\"grasp\")\ns.open_gripper()\ns.move_to(0.244, 0.064, 0.013, -9.5, 2.0)\ns.close_gripper()\ns.mark(\"lift\")\ns.move_to(0.244, 0.064, 0.10, -9.5, 1.8)\ns.mark(\"transport\")\ns.move_to(0.22, -0.08, 0.10, 0.0, 2.5)\ns.mark(\"release\")\ns.open_gripper()\n",
+              "result": "ok log: [t=6.66s] close_gripper: opening 18.9 robot time this turn: 7.8 s",
+              "home_s": 1.22
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 18.922,
+        "llm_s": 6.162,
+        "motion_s": 12.76,
+        "llm_calls": 3,
+        "tokens_in": 8659,
+        "tokens_out": 622,
+        "usd": 0.023537999999999996,
+        "version": "agent-2e38578b",
+        "model_key": "claude_sonnet",
+        "seed": 5,
+        "placement": "seed5",
+        "refusals": [
+          "too_fast@0",
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 3,
+          "max_turns": 10,
+          "wall_cap_s": 150.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 3,
+          "reasoning_tokens": 0,
+          "models": {
+            "claude_sonnet": 3
+          },
+          "model_ids": [
+            "claude-sonnet-5-5"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 6,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.326,
+              "motion_s": 3.66,
+              "snippet": "s.mark(\"detect\")\nfound = s.look()\ns.log(f\"found={found}\")\nd = s.detect_cube()\ns.log(f\"det={d}\")\nif d is not None:\n    r = s.refine_cube(0.08)\n    s.log(f\"refined={r} bowl={s.bowl_pose()}\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.228, 0.083) yaw 5.1 [t=1.40s] found=True [t=1.40s] det=[0.22792494210550324, 0.08319056805491402, 5.1124557506652195] [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 88 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.47 s [t=1.40s] plan refused: refused too_fast at st..."
+            },
+            {
+              "turn": 2,
+              "llm_s": 3.051,
+              "motion_s": 4.0,
+              "snippet": "s.mark(\"approach\")\ns.open_gripper(100)\ns.move_to(0.228, 0.083, 0.02, 5.1, 1.5)\ns.mark(\"grasp\")\nw = s.close_gripper()\ns.log(f\"closed width={w} holding={s.is_holding()}\")\ns.mark(\"lift\")\ns.move_to(0.228, 0.083, 0.10, 5.1, 1.5)\n",
+              "result": "ok value: True log: [t=6.16s] close_gripper: opening 18.9 [t=6.16s] closed width=18.86885766912963 holding=True robot time this turn: 4.0 s"
+            },
+            {
+              "turn": 3,
+              "llm_s": 1.784,
+              "motion_s": 4.0,
+              "snippet": "s.mark(\"transport\")\ns.move_to(0.22, -0.08, 0.12, 0.0, 2.0)\ns.mark(\"release\")\ns.open_gripper(100)\ns.log(f\"in_bowl={s.cube_in_bowl()}\")\n",
+              "result": "ok log: [t=10.20s] move stretched from 1.00 s to 1.15 s (speed limit) [t=11.66s] cube_in_bowl: True [t=11.66s] in_bowl=True robot time this turn: 4.0 s",
+              "home_s": 1.1
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 38.864,
+        "llm_s": 18.504,
+        "motion_s": 20.36,
+        "llm_calls": 6,
+        "tokens_in": 17951,
+        "tokens_out": 2029,
+        "usd": 0.05619199999999999,
+        "version": "agent-2e38578b",
+        "model_key": "claude_sonnet",
+        "seed": 6,
+        "placement": "seed6",
+        "refusals": [
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 6,
+          "max_turns": 10,
+          "wall_cap_s": 150.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 6,
+          "reasoning_tokens": 0,
+          "models": {
+            "claude_sonnet": 6
+          },
+          "model_ids": [
+            "claude-sonnet-5-5"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 7,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.473,
+              "motion_s": 2.66,
+              "snippet": "s.mark(\"detect\")\nfound = s.look(1.0)\nd = s.detect_cube() if found else None\ns.log(f\"found={found} det={d} bowl={s.bowl_pose()}\")\nif d is not None:\n    s.mark(\"approach\")\n    r = s.refine_cube(0.08)\n    s.log(f\"refine={r}\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.206, 0.056) yaw 43.7 [t=1.40s] found=True det=[0.206072119869174, 0.05646359904656083, 43.68457946205743] bowl=[0.22, -0.08] [t=2.66s] refine_cube: cube at (0.206, 0.056) yaw 43.7 [t=2.66s] refine=[0.206072119869174, 0.05646359904656083, 43.68457946205743] robot time this turn: 2.7 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 1.66,
+              "motion_s": 4.0,
+              "snippet": "s.mark(\"grasp\")\ns.open_gripper(100)\nok1 = s.move_to(0.206, 0.056, 0.06, 43.7, 1.0)\nok2 = s.move_to(0.206, 0.056, 0.015, 43.7, 1.0)\nw = s.close_gripper(60)\ns.log(f\"ok={ok1},{ok2} width={w} holding={s.is_holding()}\")\ns.mark(\"lift\")\ns.move_to(0.206, 0.056, 0.08, 43.7, 1.0)\n",
+              "result": "ok value: True log: [t=5.66s] close_gripper: opening 1.1 [t=5.66s] ok=True,True width=1.0546586222463663 holding=False robot time this turn: 4.0 s"
+            },
+            {
+              "turn": 3,
+              "llm_s": 6.076,
+              "motion_s": 3.14,
+              "snippet": "s.open_gripper(100)\ns.move_to(0.226, 0.056, 0.06, 43.7, 1.0)\ns.move_to(0.226, 0.056, 0.015, 43.7, 1.0)\nw = s.close_gripper(60)\ns.log(f\"width={w} holding={s.is_holding()}\")\n",
+              "result": "ok log: [t=9.80s] close_gripper: opening 1.1 [t=9.80s] width=1.054452459975814 holding=False robot time this turn: 3.1 s"
+            },
+            {
+              "turn": 4,
+              "llm_s": 2.565,
+              "motion_s": 2.6,
+              "snippet": "s.open_gripper(100)\nfound = s.look(1.0)\nd = s.detect_cube() if found else None\ns.log(f\"found={found} det={d} tcp={s.tcp()}\")\n",
+              "result": "ok log: [t=10.34s] move stretched from 1.00 s to 1.66 s (speed limit) [t=12.40s] look: cube at (0.204, 0.050) yaw 42.2 [t=12.40s] found=True det=[0.20417698425039826, 0.05028892536131267, 42.18639603403517] tcp=[0.18287519208915165, 0.042845996647128085, 0.17059184645621553, -161.87172317528524] robot time this turn: 2.6 s"
+            },
+            {
+              "turn": 5,
+              "llm_s": 5.184,
+              "motion_s": 3.26,
+              "snippet": "s.open_gripper(100)\nr = s.refine_cube(0.06)\ns.log(f\"refine={r} tcp={s.tcp()}\")\nif r:\n    s.move_to(r[0], r[1] - 0.006, 0.015, r[2], 1.0)\n    w = s.close_gripper(60)\n    s.log(f\"width={w} holding={s.is_holding()} tcp={s.tcp()}\")\n",
+              "result": "ok log: [t=14.06s] refine_cube: cube at (0.204, 0.050) yaw 42.2 [t=14.06s] refine=[0.20417698425039826, 0.05028892536131267, 42.18639603403517] tcp=[0.20408866958734123, 0.05025909630608724, 0.05997584456505248, -137.82708378546138] [t=15.66s] close_gripper: opening 18.9 [t=15.66s] width=18.856486082581903 holding=True tcp=[0.20407496799964375, 0.04426103571846107, 0.014934807530740765, -137.80..."
+            },
+            {
+              "turn": 6,
+              "llm_s": 1.547,
+              "motion_s": 3.6,
+              "snippet": "bx, by = s.bowl_pose()\ns.mark(\"lift\")\ns.move_to(0.204, 0.044, 0.10, 42.2, 0.8)\ns.mark(\"transport\")\ns.move_to(bx, by, 0.10, 42.2, 1.5)\ns.mark(\"release\")\ns.open_gripper(100)\ns.log(f\"bowl={bx},{by} in_bowl={s.cube_in_bowl()}\")\n",
+              "result": "ok log: [t=15.66s] plan refused: refused too_fast at step 0 (wrist_flex): wrist_flex would move at 94 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.25 s [t=17.70s] move stretched from 1.00 s to 1.25 s (speed limit) [t=19.26s] cube_in_bowl: True [t=19.26s] bowl=0.22,-0.08 in_bowl=True plan refusals this turn (reason@step): too_fast@0 robot time thi...",
+              "home_s": 1.1
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 19.161,
+        "llm_s": 5.921,
+        "motion_s": 13.24,
+        "llm_calls": 3,
+        "tokens_in": 8451,
+        "tokens_out": 655,
+        "usd": 0.023452,
+        "version": "agent-2e38578b",
+        "model_key": "claude_sonnet",
+        "seed": 7,
+        "placement": "seed7",
+        "refusals": [
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 3,
+          "max_turns": 10,
+          "wall_cap_s": 150.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 3,
+          "reasoning_tokens": 0,
+          "models": {
+            "claude_sonnet": 3
+          },
+          "model_ids": [
+            "claude-sonnet-5-5"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 8,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.378,
+              "motion_s": 3.06,
+              "snippet": "s.mark(\"detect\")\nfound = s.look()\ns.log(f\"found={found}\")\nd = s.detect_cube()\ns.log(f\"det={d}\")\nif d is not None:\n    r = s.refine_cube(0.08)\n    s.log(f\"refined={r} bowl={s.bowl_pose()}\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.214, 0.098) yaw 9.6 [t=1.40s] found=True [t=1.40s] det=[0.21365450458387208, 0.09784145847744193, 9.64517971352528] [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 83 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.38 s [t=3.06s] refine_cube: cube at (0.214, 0.098) ya..."
+            },
+            {
+              "turn": 2,
+              "llm_s": 3.151,
+              "motion_s": 4.3,
+              "snippet": "s.mark(\"approach\")\ns.open_gripper(100)\ns.move_to(0.2137, 0.0978, 0.015, 9.6, 1.8)\ns.mark(\"grasp\")\nw = s.close_gripper()\ns.log(f\"grip={w} holding={s.is_holding()}\")\ns.mark(\"lift\")\ns.move_to(0.2137, 0.0978, 0.10, 9.6, 1.5)\n",
+              "result": "ok value: True log: [t=5.86s] close_gripper: opening 18.9 [t=5.86s] grip=18.86913562840072 holding=True robot time this turn: 4.3 s"
+            },
+            {
+              "turn": 3,
+              "llm_s": 1.391,
+              "motion_s": 4.78,
+              "snippet": "s.mark(\"transport\")\ns.move_to(0.22, -0.08, 0.10, 0.0, 1.8)\ns.mark(\"release\")\ns.move_to(0.22, -0.08, 0.06, 0.0, 1.0)\ns.open_gripper(100)\ns.log(f\"in_bowl={s.cube_in_bowl()}\")\n",
+              "result": "ok log: [t=10.70s] move stretched from 1.00 s to 1.13 s (speed limit) [t=12.14s] cube_in_bowl: True [t=12.14s] in_bowl=True robot time this turn: 4.8 s",
+              "home_s": 1.1
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 36.578,
+        "llm_s": 14.258,
+        "motion_s": 22.32,
+        "llm_calls": 6,
+        "tokens_in": 18494,
+        "tokens_out": 1541,
+        "usd": 0.052398,
+        "version": "agent-2e38578b",
+        "model_key": "claude_sonnet",
+        "seed": 8,
+        "placement": "seed8",
+        "refusals": [
+          "too_fast@0",
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 6,
+          "max_turns": 10,
+          "wall_cap_s": 150.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 6,
+          "reasoning_tokens": 0,
+          "models": {
+            "claude_sonnet": 6
+          },
+          "model_ids": [
+            "claude-sonnet-5-5"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 9,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.372,
+              "motion_s": 2.66,
+              "snippet": "s.mark(\"detect\")\nfound = s.look()\nd = s.detect_cube() if found else None\ns.log(f\"found={found} det={d} bowl={s.bowl_pose()}\")\nif d is not None:\n    r = s.refine_cube(0.08)\n    s.log(f\"refined={r}\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.182, 0.101) yaw 24.8 [t=1.40s] found=True det=[0.18231104915468746, 0.10060732972776698, 24.772481354465413] bowl=[0.22, -0.08] [t=2.66s] refine_cube: cube at (0.182, 0.101) yaw 24.8 [t=2.66s] refined=[0.18231104915468746, 0.10060732972776698, 24.772481354465413] robot time this turn: 2.7 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 2.632,
+              "motion_s": 4.0,
+              "snippet": "s.mark(\"approach\")\ns.open_gripper(100)\ns.move_to(0.182, 0.101, 0.05, 24.8, 1.0)\ns.move_to(0.182, 0.101, 0.015, 24.8, 1.0)\ns.mark(\"grasp\")\nw = s.close_gripper()\ns.mark(\"lift\")\ns.move_to(0.182, 0.101, 0.08, 24.8, 1.0)\ns.log(f\"w={w} holding={s.is_holding()}\")\n",
+              "result": "ok log: [t=5.66s] close_gripper: opening 18.9 [t=6.66s] w=18.866791840129206 holding=True robot time this turn: 4.0 s"
+            },
+            {
+              "turn": 3,
+              "llm_s": 1.396,
+              "motion_s": 2.5,
+              "snippet": "s.mark(\"transport\")\nbx, by = s.bowl_pose()\ns.move_to(bx, by, 0.08, 0.0, 1.5)\ns.mark(\"release\")\ns.move_to(bx, by, 0.05, 0.0, 0.5)\ns.open_gripper(100)\ns.log(f\"in_bowl={s.cube_in_bowl()}\")\n",
+              "result": "ok log: [t=6.66s] plan refused: refused too_fast at step 0 (shoulder_pan): shoulder_pan would move at 82 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 2.04 s [t=6.66s] plan refused: refused too_fast at step 0 (shoulder_pan): shoulder_pan would move at 244 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 2.0..."
+            },
+            {
+              "turn": 4,
+              "llm_s": 3.023,
+              "motion_s": 1.48,
+              "snippet": "s.mark(\"detect\")\nfound = s.look()\nd = s.detect_cube() if found else None\ns.log(f\"found={found} det={d} tcp={s.tcp()} grip={s.gripper()}\")\n",
+              "result": "ok log: [t=9.16s] move stretched from 1.00 s to 1.07 s (speed limit) [t=10.64s] look: cube at (0.189, 0.108) yaw 25.2 [t=10.64s] found=True det=[0.18853722626761552, 0.10789527370968414, 25.229611700807524] tcp=[0.18287402886546844, 0.04283244828066072, 0.17059737119693524, -161.87472664208394] grip=99.99986432743052 robot time this turn: 1.5 s"
+            },
+            {
+              "turn": 5,
+              "llm_s": 4.297,
+              "motion_s": 5.1,
+              "snippet": "s.mark(\"approach\")\ns.move_to(0.189, 0.108, 0.05, 25.2, 2.5)\ns.move_to(0.189, 0.108, 0.015, 25.2, 1.0)\ns.mark(\"grasp\")\nw = s.close_gripper()\ns.mark(\"lift\")\ns.move_to(0.189, 0.108, 0.08, 25.2, 1.0)\ns.log(f\"w={w} holding={s.is_holding()}\")\n",
+              "result": "ok log: [t=14.74s] close_gripper: opening 18.9 [t=15.74s] w=18.866791657323997 holding=True robot time this turn: 5.1 s"
+            },
+            {
+              "turn": 6,
+              "llm_s": 1.539,
+              "motion_s": 5.48,
+              "snippet": "s.mark(\"transport\")\nbx, by = s.bowl_pose()\ns.move_to(bx, by, 0.10, 0.0, 2.5)\ns.mark(\"release\")\ns.move_to(bx, by, 0.06, 0.0, 1.0)\ns.open_gripper(100)\ns.log(f\"in_bowl={s.cube_in_bowl()}\")\n",
+              "result": "ok log: [t=19.78s] move stretched from 1.00 s to 1.13 s (speed limit) [t=21.22s] cube_in_bowl: True [t=21.22s] in_bowl=True robot time this turn: 5.5 s",
+              "home_s": 1.1
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 23.598,
+        "llm_s": 6.798,
+        "motion_s": 16.8,
+        "llm_calls": 3,
+        "tokens_in": 8909,
+        "tokens_out": 812,
+        "usd": 0.025938000000000003,
+        "version": "agent-2e38578b",
+        "model_key": "claude_sonnet",
+        "seed": 9,
+        "placement": "seed9",
+        "refusals": [
+          "too_fast@0",
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 3,
+          "max_turns": 10,
+          "wall_cap_s": 150.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 3,
+          "reasoning_tokens": 0,
+          "models": {
+            "claude_sonnet": 3
+          },
+          "model_ids": [
+            "claude-sonnet-5-5"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 10,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.45,
+              "motion_s": 3.66,
+              "snippet": "s.mark(\"detect\")\nfound = s.look()\nd = s.detect_cube() if found else None\ns.log(f\"found={found} det={d} bowl={s.bowl_pose()}\")\nif d is not None:\n    s.mark(\"approach\")\n    r = s.refine_cube(0.08)\n    s.log(f\"refined={r}\")\n    print(found, d, r, s.tcp())\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.243, 0.044) yaw 36.8 [t=1.40s] found=True det=[0.24271750945720197, 0.044365194003126496, 36.82678962499497] bowl=[0.22, -0.08] [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 86 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.44 s [t=1.40s] plan refused: refused too_..."
+            },
+            {
+              "turn": 2,
+              "llm_s": 3.381,
+              "motion_s": 4.0,
+              "snippet": "s.mark(\"grasp\")\nx, y, yaw = 0.2427, 0.0444, 36.8\ns.open_gripper()\nok1 = s.move_to(x, y, 0.02, yaw, 1.5)\nw = s.close_gripper()\ns.mark(\"lift\")\nok2 = s.move_to(x, y, 0.09, yaw, 1.5)\ns.log(f\"ok1={ok1} w={w} ok2={ok2} holding={s.is_holding()}\")\n",
+              "result": "ok log: [t=6.16s] close_gripper: opening 18.9 [t=7.66s] ok1=True w=18.85707334997539 ok2=True holding=True robot time this turn: 4.0 s"
+            },
+            {
+              "turn": 3,
+              "llm_s": 1.968,
+              "motion_s": 8.04,
+              "snippet": "s.mark(\"transport\")\nbx, by = s.bowl_pose()\nok1 = s.move_to(bx, by, 0.10, 0.0, 2.0)\ns.mark(\"release\")\nok2 = s.move_to(bx, by, 0.07, 0.0, 1.0)\ns.open_gripper()\ns.log(f\"ok1={ok1} ok2={ok2} tcp={s.tcp()}\")\ns.mark(\"home\")\ns.go_home(2.0)\ns.log(f\"in_bowl={s.cube_in_bowl()}\")\n",
+              "result": "ok log: [t=11.20s] ok1=True ok2=True tcp=[0.2199208136498081, -0.07996828045349275, 0.0698748580635254, -179.99467172721842] [t=14.60s] cube_in_bowl: True [t=15.70s] in_bowl=True robot time this turn: 8.0 s",
+              "home_s": 1.1
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "compare": {
+    "speedup": 1.7140016233766235,
+    "breakeven_episodes_time": 13.0,
+    "breakeven_episodes_usd": 5.0,
+    "cost_per_1000_agent": 32.7586,
+    "cost_per_1000_caap": 0.162104,
+    "projection": []
+  },
+  "bench": null,
+  "assets": {
+    "run_dir": "results/simulation/claude-sonnet-5.5/20261202-114250-pick_place_bowl",
+    "videos": {},
+    "images": {},
+    "terminal_svg": null,
+    "events_jsonl": "results/simulation/claude-sonnet-5.5/20261202-114250-pick_place_bowl/events.jsonl"
+  },
+  "notes": [
+    "agent baseline episodes read from results/simulation/claude-sonnet-5.5/20261202-122339-agent"
+  ]
+}

@@ -1,0 +1,124 @@
+{
+  "task": "pick_place_bowl",
+  "result": {
+    "ok": true,
+    "run_dir": "runs\\20261202-122010-pick_place_bowl",
+    "policy_path": "runs\\20261202-122010-pick_place_bowl\\policy_final.py",
+    "best_version": 3,
+    "first_time_s": 19.12,
+    "best_time_s": 19.12,
+    "stopped_by": "",
+    "totals": {
+      "minutes": 1.86,
+      "elapsed_s": 111.7,
+      "iterations": 5,
+      "sim_runs": 5,
+      "real_trials": 0,
+      "llm_calls": 6,
+      "tokens_in": 30459,
+      "tokens_out": 6477,
+      "usd": 0.014967,
+      "sim_success": 9,
+      "sim_total": 10,
+      "real_success": 0,
+      "real_total": 0,
+      "median_time_s": 19.12,
+      "first_time_s": 19.12
+    },
+    "message": "v3 passed: sim 9/10, 19.12 s"
+  },
+  "versions": [
+    {
+      "version": 1,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 7
+      },
+      "changes": [
+        "look() to find the cube, then refine_cube() for a precise grasp target",
+        "approach above the cube, descend to grasp height, close the gripper",
+        "lift the cube, move to the bowl centre, release the cube",
+        "return to HOME and verify the cube is in the bowl with cube_in_bowl()",
+        "plan each segment once, repair a refusal once by adding time, then fall back to move_to"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 2,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "joint_limit@0": 18,
+        "too_fast@0": 7
+      },
+      "changes": [
+        "Fixed go() signature to take only (s, waypoints) and use label from waypoints context",
+        "Increased all movement durations to avoid too_fast refusals",
+        "Added status check after motions and recover on error",
+        "Kept the same reliable pick-and-place sequence"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 3,
+      "phase": "correctness",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 19.12,
+      "refusals": {
+        "too_fast@0": 7
+      },
+      "changes": [
+        "Reduced lift_z from 0.15 to 0.08 m to avoid joint_limit on the lift waypoint",
+        "Reduced bowl_z from 0.15 to 0.10 m and release_z from 0.04 to 0.03 m for safer bowl approach",
+        "Increased all durations further to prevent too_fast refusals",
+        "Added status check after go_home and recover on error before cube_in_bowl check"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 4,
+      "phase": "correctness",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 19.62,
+      "refusals": {
+        "too_fast@0": 7
+      },
+      "changes": [
+        "Fixed typo: s.dectect_cube \u2192 s.detect_cube",
+        "Increased grip_force from 60 to 80 to ensure a secure grasp (gripper@grasp=1.1 means it closed on nothing)",
+        "Increased t_grasp from 1.5 to 2.0 s to allow the gripper more time to close before lifting",
+        "Kept reduced heights (lift_z=0.08, bowl_z=0.10, release_z=0.03) to avoid joint_limit"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 5,
+      "phase": "correctness",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 21.12,
+      "refusals": {
+        "too_fast@0": 7
+      },
+      "changes": [
+        "Increased grip_force from 80 to 95 to ensure a secure grasp (gripper@grasp=1.1 means it closed on nothing)",
+        "Increased t_grasp from 2.0 to 2.5 s to allow more time for gripper close before lift",
+        "Increased t_approach from 3.0 to 3.5 s to address too_fast@0 refusals",
+        "Increased t_transport from 3.0 to 3.5 s to address too_fast refusals"
+      ],
+      "real_success": null,
+      "real_total": null
+    }
+  ]
+}

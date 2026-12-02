@@ -1,0 +1,120 @@
+{
+  "task": "pick_place_bowl",
+  "result": {
+    "ok": true,
+    "run_dir": "runs\\20261202-122204-pick_place_bowl",
+    "policy_path": "runs\\20261202-122204-pick_place_bowl\\policy_final.py",
+    "best_version": 3,
+    "first_time_s": 16.84,
+    "best_time_s": 16.84,
+    "stopped_by": "",
+    "totals": {
+      "minutes": 1.7,
+      "elapsed_s": 102.1,
+      "iterations": 5,
+      "sim_runs": 5,
+      "real_trials": 0,
+      "llm_calls": 5,
+      "tokens_in": 25635,
+      "tokens_out": 6352,
+      "usd": 0.013407,
+      "sim_success": 9,
+      "sim_total": 10,
+      "real_success": 0,
+      "real_total": 0,
+      "median_time_s": 16.84,
+      "first_time_s": 16.84
+    },
+    "message": "v3 passed: sim 9/10, 16.84 s"
+  },
+  "versions": [
+    {
+      "version": 1,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "joint_limit@0": 10
+      },
+      "changes": [
+        "look() then detect_cube() to get the cube pose, then refine_cube() for a precise grasp target",
+        "approach the cube from above at a safe hover height, then descend to grasp",
+        "close the gripper, verify with is_holding(), lift the cube straight up",
+        "move to the bowl centre, lower the cube into the bowl, open the gripper",
+        "return to HOME and confirm cube_in_bowl() before returning \"done\""
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 2,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "joint_limit@0": 20
+      },
+      "changes": [
+        "Removed the initial move to current TCP hover that hit joint_limit@0; now go straight from HOME to above the cube",
+        "Added a fallback: if refine_cube() returns None, use the raw detect_cube() result as the grasp target",
+        "Kept the rest of the sequence: descend, grasp, lift, transport to bowl, release, retract, go_home, verify cube_in_bowl()"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 3,
+      "phase": "correctness",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 16.84,
+      "refusals": {
+        "too_fast@0": 32
+      },
+      "changes": [
+        "Added a pre-grasp safety check: if the gripper is not open, open it before moving",
+        "Reduced hover_z to 0.10 m to keep the arm in a safer joint configuration",
+        "Increased t_approach to 2.5 s to give the planner more time and avoid joint_limit refusals",
+        "Added a status check after the approach move; if an error is reported, call recover() once and continue"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 4,
+      "phase": "correctness",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 17.66,
+      "refusals": {
+        "too_fast@0": 30
+      },
+      "changes": [
+        "Increased t_approach to 3.0 s and t_transport to 2.0 s to eliminate too_fast refusals",
+        "Added a fallback: if the grasp fails, lift back to hover, re-open the gripper, and try descending to grasp once more",
+        "Kept the rest of the sequence unchanged: descend, grasp, lift, transport to bowl, release, retract, go_home, verify cube_in_bowl()"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 5,
+      "phase": "correctness",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 19.52,
+      "refusals": {
+        "too_fast@0": 31
+      },
+      "changes": [
+        "Increased t_approach to 4.0 s and t_transport to 3.0 s to eliminate too_fast refusals",
+        "Added a second grasp retry (3 total attempts) with lift and re-open between attempts",
+        "Kept the rest of the sequence unchanged: descend, grasp, lift, transport to bowl, release, retract, go_home, verify cube_in_bowl()"
+      ],
+      "real_success": null,
+      "real_total": null
+    }
+  ]
+}

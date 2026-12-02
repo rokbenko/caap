@@ -1,0 +1,298 @@
+{
+  "task": "pick_place_bowl",
+  "result": {
+    "ok": true,
+    "run_dir": "runs\\20261202-115149-pick_place_bowl",
+    "policy_path": "runs\\20261202-115149-pick_place_bowl\\policy_final.py",
+    "best_version": 10,
+    "first_time_s": 17.62,
+    "best_time_s": 17.62,
+    "stopped_by": "",
+    "totals": {
+      "minutes": 10.74,
+      "elapsed_s": 644.6,
+      "iterations": 14,
+      "sim_runs": 14,
+      "real_trials": 0,
+      "llm_calls": 13,
+      "tokens_in": 69869,
+      "tokens_out": 91985,
+      "usd": 0.103747,
+      "sim_success": 9,
+      "sim_total": 10,
+      "real_success": 0,
+      "real_total": 0,
+      "median_time_s": 17.62,
+      "first_time_s": 17.62
+    },
+    "message": "v10 passed: sim 9/10, 17.62 s"
+  },
+  "versions": [
+    {
+      "version": 1,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 19,
+        "joint_limit@0": 27
+      },
+      "changes": [
+        "Plan: look() \u2192 detect_cube() \u2192 refine_cube() to get the grasp pose, then execute approach, grasp, lift, transport, release, and home segments.",
+        "Use s.plan() with up to two slow-down retries on refusal; fall back to \"failed\" if it still refuses.",
+        "Check s.status() after each motion and call s.recover() at most once on error.",
+        "Grasp at the refine_cube() result with x_off / y_off corrections from PARAMS (default 0.0).",
+        "End at HOME with the gripper open and verify with s.cube_in_bowl()."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 2,
+      "phase": "correctness",
+      "sim_success": 3,
+      "sim_total": 10,
+      "median_time_s": 17.26,
+      "refusals": {
+        "too_fast@0": 26,
+        "joint_limit@0": 3
+      },
+      "changes": [
+        "Normalize cube yaw to [-45, 45] degrees to minimize wrist roll and avoid joint-limit refusals.",
+        "Smarter plan repair: on too_fast increase step time; on joint_limit/unreachable raise z slightly and/or rotate yaw by 90\u00b0 (cube is symmetric).",
+        "Slightly higher grasp_z (0.025) and lower lift_z (0.12) to stay clear of joint limits while grasping and lifting.",
+        "Keep the same segment structure: detect \u2192 approach \u2192 grasp \u2192 lift \u2192 transport \u2192 release \u2192 home."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 3,
+      "phase": "correctness",
+      "sim_success": 7,
+      "sim_total": 10,
+      "median_time_s": 18.32,
+      "refusals": {
+        "too_fast@0": 24,
+        "joint_limit@0": 6
+      },
+      "changes": [
+        "Increased all move durations to reduce too_fast refusals.",
+        "Lowered grasp_z to 0.015 m so the jaws engage the cube\u2019s sides rather than passing over it.",
+        "Added an explicit s.open_gripper() before the approach to guarantee the jaws are fully open.",
+        "Kept yaw normalization to [-45, 45] to avoid wrist joint limits.",
+        "Simplified release: descend to release_z, open, then go home (removed the extra lift)."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 4,
+      "phase": "correctness",
+      "sim_success": 7,
+      "sim_total": 10,
+      "median_time_s": 20.02,
+      "refusals": {
+        "too_fast@0": 21,
+        "joint_limit@0": 6
+      },
+      "changes": [
+        "Lowered grasp_z to 0.01 m so the jaws engage the cube\u2019s sides instead of passing over it.",
+        "Increased all move durations to reduce too_fast refusals.",
+        "Lift now uses yaw = 0\u00b0 (neutral wrist) instead of the grasp yaw to avoid wrist joint limits at the workspace edge.",
+        "Kept joint_limit repair: raise z slightly and rotate yaw by 90\u00b0 (cube is symmetric)."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 5,
+      "phase": "correctness",
+      "sim_success": 7,
+      "sim_total": 10,
+      "median_time_s": 19.12,
+      "refusals": {
+        "too_fast@0": 16,
+        "joint_limit@0": 6
+      },
+      "changes": [
+        "Raised grasp_z to 0.02 m so the jaws close on the cube\u2019s sides instead of passing under it.",
+        "Kept the grasp yaw through lift and transport to avoid wrist roll near the workspace edge (the main cause of joint_limit on lift).",
+        "Increased all move durations further to cut down too_fast refusals.",
+        "joint_limit repair now raises z and resets yaw to neutral (0\u00b0) rather than rolling the wrist by 90\u00b0."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 6,
+      "phase": "correctness",
+      "sim_success": 7,
+      "sim_total": 10,
+      "median_time_s": 20.12,
+      "refusals": {
+        "too_fast@0": 9,
+        "too_fast@1": 7,
+        "joint_limit@1": 6
+      },
+      "changes": [
+        "Split lift into a small clearance move at grasp yaw, then a reoriented lift to carry height at neutral yaw to avoid wrist joint limits.",
+        "Lowered grasp_z to 0.015 m to better engage the cube sides.",
+        "Increased move durations to reduce too_fast refusals.",
+        "joint_limit repair now raises z more aggressively and resets yaw to neutral."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 7,
+      "phase": "correctness",
+      "sim_success": 7,
+      "sim_total": 10,
+      "median_time_s": 21.72,
+      "refusals": {
+        "too_fast@0": 9,
+        "joint_limit@0": 6
+      },
+      "changes": [
+        "Removed the mid-air yaw reorientation during lift; the arm now keeps the grasp yaw from approach through release to avoid joint_limit on the lift waypoint.",
+        "Lowered grasp_z to 0.01 m so the jaws close lower on the cube sides and reduce \u201cclosed on nothing\u201d failures.",
+        "Increased all move durations further to suppress too_fast refusals.",
+        "Kept the joint_limit repair that raises z and resets yaw to neutral as a fallback."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 8,
+      "phase": "correctness",
+      "sim_success": 7,
+      "sim_total": 10,
+      "median_time_s": 21.06,
+      "refusals": {
+        "too_fast@0": 9,
+        "too_fast@1": 7,
+        "joint_limit@1": 6
+      },
+      "changes": [
+        "Removed the redundant approach waypoint since refine_cube() already leaves the arm at the hover pose; descend directly to grasp to eliminate too_fast@0 on approach.",
+        "Raised grasp_z to 0.02 m so the jaws close on the cube sides rather than passing under it, fixing \u201cclosed on nothing\u201d.",
+        "Split lift into two waypoints (clear then full height) at the same grasp yaw to give the arm a gentler path and reduce joint_limit on the lift.",
+        "Increased all move durations further to suppress too_fast refusals."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 9,
+      "phase": "correctness",
+      "sim_success": 7,
+      "sim_total": 10,
+      "median_time_s": 18.32,
+      "refusals": {
+        "too_fast@0": 24,
+        "joint_limit@0": 6
+      },
+      "changes": [
+        "start from the seed policy"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 10,
+      "phase": "correctness",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 17.62,
+      "refusals": {
+        "too_fast@0": 23
+      },
+      "changes": [
+        "PARAMS edit 1"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 11,
+      "phase": "speed",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 15.44,
+      "refusals": {
+        "too_fast@0": 14,
+        "too_fast@1": 10
+      },
+      "changes": [
+        "Merged lift and transport into one plan() call with two waypoints, removing a full plan/execute round-trip and saving roughly one second.",
+        "Dropped the separate approach segment; the arm descends directly from the refine_cube hover pose to grasp_z, eliminating the approach waypoint and its too_fast refusals.",
+        "Lowered lift_z to 0.08 m and release_z to 0.02 m to shorten vertical travel while keeping safe clearance.",
+        "Open the gripper during the final descent by setting grip=0 on the release waypoint, removing a separate open_gripper() dwell before home.",
+        "Shortened all move durations and used a 1.6\u00d7 repair multiplier on too_fast refusals to stay close to the speed floor without triggering refusals."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 12,
+      "phase": "speed",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 16.06,
+      "refusals": {
+        "too_fast@0": 33
+      },
+      "changes": [
+        "Kept all segments separate (detect, approach, grasp, lift, transport, release, home) for reliability instead of merging lift and transport.",
+        "Used grip=0 on the release waypoint so the gripper opens while descending to the bowl, saving a separate open_gripper() call.",
+        "Added normalize_yaw() to keep wrist yaw within \u00b145\u00b0 and avoid joint_limit refusals.",
+        "Set t_descend to 1.5 s and t_lift to 1.0 s for safer, more reliable motion profiles.",
+        "Open the gripper in the approach segment before descending to grasp."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 13,
+      "phase": "speed",
+      "sim_success": 7,
+      "sim_total": 10,
+      "median_time_s": 16.06,
+      "refusals": {
+        "too_fast@0": 29,
+        "joint_limit@0": 6
+      },
+      "changes": [
+        "Added normalize_yaw() to keep wrist yaw within \u00b145\u00b0 and avoid joint_limit refusals.",
+        "Kept all segments separate (detect, approach, grasp, lift, transport, release, home) for reliability.",
+        "Used grip=0 on the release waypoint so the gripper opens while descending to the bowl.",
+        "Added is_holding() check after close_gripper() to confirm grasp before lifting.",
+        "Used conservative timings (t_descend 1.5 s, t_lift 1.0 s, t_transport 2.0 s) to avoid too_fast refusals."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 14,
+      "phase": "speed",
+      "sim_success": 7,
+      "sim_total": 10,
+      "median_time_s": 16.42,
+      "refusals": {
+        "too_fast@0": 36,
+        "joint_limit@0": 2
+      },
+      "changes": [
+        "Simplified go() to only slow down on too_fast refusals, matching the proven example pattern.",
+        "Kept normalize_yaw() to clamp wrist yaw to \u00b145\u00b0 and avoid joint_limit refusals.",
+        "Kept is_holding() check after close_gripper() to confirm grasp before lifting.",
+        "Kept grip=0 on the release waypoint so the gripper opens while descending to the bowl.",
+        "Kept segments separate (detect, approach, grasp, lift, transport, release, home) for reliability."
+      ],
+      "real_success": null,
+      "real_total": null
+    }
+  ]
+}

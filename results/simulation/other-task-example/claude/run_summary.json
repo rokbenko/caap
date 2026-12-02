@@ -1,0 +1,70 @@
+{
+  "task": "pick_place_bowl",
+  "result": {
+    "ok": true,
+    "run_dir": "runs\\20261202-121932-pick_place_bowl",
+    "policy_path": "runs\\20261202-121932-pick_place_bowl\\policy_final.py",
+    "best_version": 2,
+    "first_time_s": 17.02,
+    "best_time_s": 18.44,
+    "stopped_by": "",
+    "totals": {
+      "minutes": 1.5,
+      "elapsed_s": 90.1,
+      "iterations": 2,
+      "sim_runs": 2,
+      "real_trials": 0,
+      "llm_calls": 2,
+      "tokens_in": 10439,
+      "tokens_out": 6259,
+      "usd": 0.083468,
+      "sim_success": 10,
+      "sim_total": 10,
+      "real_success": 0,
+      "real_total": 0,
+      "median_time_s": 18.44,
+      "first_time_s": 17.02
+    },
+    "message": "v2 passed: sim 10/10, 18.44 s"
+  },
+  "versions": [
+    {
+      "version": 1,
+      "phase": "correctness",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 17.02,
+      "refusals": {
+        "too_fast@0": 32,
+        "joint_limit@0": 2
+      },
+      "changes": [
+        "First version, no feedback yet. The plan is look, detect, refine, open the gripper wide, descend onto the cube at its detected yaw, close, lift, carry to the bowl, release, go home, then verify with cube_in_bowl().",
+        "Every motion goes through a go() helper that calls plan() and retries a too_fast refusal with 1.4x the time. If it is still refused, it falls back to move_to on the last waypoint. The retry limit is 2.",
+        "Grasp check: is_holding() after closing. If it fails, the policy opens the gripper, lifts, re-looks and retries once. That covers the ~5 mm detection error.",
+        "All heights, times, offsets and grip settings are in PARAMS, and x_off / y_off default to 0, so they can be tuned later.",
+        "The cube is carried at a 0.11 m tip height, which clears the 4 cm walls. It is released over the bowl centre and the arm goes home with the gripper open."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 2,
+      "phase": "correctness",
+      "sim_success": 10,
+      "sim_total": 10,
+      "median_time_s": 18.44,
+      "refusals": {
+        "too_fast@0": 11
+      },
+      "changes": [
+        "Seed 3 failed with joint_limit@0 x2 on the lift. The cube was at x=0.159, close to the base, and a 0.11 m tip height there is out of reach. The lift now goes to lift_z=0.08, the same height as the hover, which already planned fine at that spot. The climb to carry_z happens on the transport leg towar",
+        "go() now repairs a joint_limit refusal by lowering every waypoint z by z_step (floored at z_min). too_fast still gets 1.4x time. Together they stay within the 2-repair limit.",
+        "too_fast@0 was refused 32 times, and the approach took 3.56 s against 1.5 s requested. I raised the default times for approach, descend and transport so the first plan is accepted.",
+        "Pick retry, status checks and the final cube_in_bowl() check are unchanged. 9/10 seeds already succeeded."
+      ],
+      "real_success": null,
+      "real_total": null
+    }
+  ]
+}

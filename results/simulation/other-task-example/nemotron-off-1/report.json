@@ -1,0 +1,293 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-02T12:20:08+01:00",
+  "illustrative": false,
+  "task": {
+    "name": "pick_place_bowl",
+    "text": "Pick up the cube and put it in the bowl.",
+    "coder": "Nemotron 3.5 Super VL via Nebius Token Factory (reasoning none)",
+    "judge": "Nemotron 3.5 Super VL via Nebius Token Factory"
+  },
+  "models": [
+    {
+      "key": "nemotron_super_vl_nebius:none",
+      "id": "nemotron_super_vl_nebius:none",
+      "provider": "",
+      "open_weights": false,
+      "role": "coder",
+      "price_in": null,
+      "price_out": null
+    }
+  ],
+  "synthesis": {
+    "minutes": 2.8075263261795045,
+    "iterations": 12,
+    "sim_runs": 12,
+    "real_trials": 0,
+    "llm_calls": 11,
+    "tokens_in": 42548,
+    "tokens_out": 7864,
+    "usd": 0.019842,
+    "versions": [
+      {
+        "version": 1,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 20
+        },
+        "changes": [
+          "look() to find the cube, then refine_cube() for a precise grasp target",
+          "approach above the cube, descend to grasp height, close the gripper",
+          "lift the cube, move to the bowl centre, release the cube",
+          "return to HOME and verify the cube is in the bowl with cube_in_bowl()",
+          "plan each motion, repair refusals once by adding time, then fall back to move_to"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0016512
+      },
+      {
+        "version": 2,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 20
+        },
+        "changes": [
+          "Increased all movement durations to avoid too_fast refusals",
+          "Kept the same reliable sequence: detect, approach, grasp, lift, transport, release, home",
+          "Added a single repair pass that scales times by 1.5x if a plan is refused"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0021234
+      },
+      {
+        "version": 3,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 20
+        },
+        "changes": [
+          "Increased durations further (4-5s per move) to eliminate too_fast refusals",
+          "Kept the same reliable sequence: detect, approach, grasp, lift, transport, release, home",
+          "Added a single repair pass that scales times by 1.5x if a plan is refused"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0025158000000000003
+      },
+      {
+        "version": 4,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 20
+        },
+        "changes": [
+          "Increased durations to 6-8s per move to eliminate too_fast refusals",
+          "Kept the same reliable sequence: detect, approach, grasp, lift, transport, release, home",
+          "Added a single repair pass that scales times by 1.5x if a plan is refused"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0025026
+      },
+      {
+        "version": 5,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 20
+        },
+        "changes": [
+          "Increased durations to 12-15s per move to eliminate too_fast refusals",
+          "Kept the same reliable sequence: detect, approach, grasp, lift, transport, release, home",
+          "Added a single repair pass that scales times by 1.5x if a plan is refused"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0025116
+      },
+      {
+        "version": 6,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 20
+        },
+        "changes": [
+          "Increased durations to 20-25s per move to eliminate too_fast refusals",
+          "Kept the same reliable sequence: detect, approach, grasp, lift, transport, release, home",
+          "Added a single repair pass that scales times by 1.5x if a plan is refused"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0025137
+      },
+      {
+        "version": 7,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 20
+        },
+        "changes": [
+          "Increased durations to 40-50s per move to eliminate too_fast refusals",
+          "Kept the same reliable sequence: detect, approach, grasp, lift, transport, release, home",
+          "Added a single repair pass that scales times by 1.5x if a plan is refused"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0025161
+      },
+      {
+        "version": 8,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 10
+        },
+        "changes": [
+          "Increased durations to 100-120s per move to eliminate too_fast refusals",
+          "Kept the same reliable sequence: detect, approach, grasp, lift, transport, release, home",
+          "Added a single repair pass that scales times by 1.5x if a plan is refused"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0025233
+      },
+      {
+        "version": 9,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 20
+        },
+        "changes": [
+          "start from the seed policy"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0
+      },
+      {
+        "version": 10,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 20
+        },
+        "changes": [
+          "PARAMS edit 1"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0003279
+      },
+      {
+        "version": 11,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 20
+        },
+        "changes": [
+          "PARAMS edit 2"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0003282
+      },
+      {
+        "version": 12,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 20
+        },
+        "changes": [
+          "PARAMS edit 3"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0003282
+      }
+    ]
+  },
+  "policy": {
+    "path": "",
+    "sim_success": 0,
+    "sim_total": 10,
+    "real_success": 0,
+    "real_total": 0,
+    "median_time_s": null,
+    "first_time_s": null,
+    "floor_s": null,
+    "llm_calls": 0,
+    "usd_per_episode": 0.0
+  },
+  "agent": null,
+  "compare": null,
+  "bench": null,
+  "assets": {
+    "run_dir": "runs/20261202-121719-pick_place_bowl",
+    "videos": {},
+    "images": {},
+    "terminal_svg": null,
+    "events_jsonl": "runs/20261202-121719-pick_place_bowl/events.jsonl"
+  },
+  "notes": [
+    "no live-agent baseline found: comparison A is omitted (run `caap baseline agent`)"
+  ]
+}

@@ -1,148 +1,500 @@
+<div align="center">
+
 # CaaP: Code as a Policy
 
-**An LLM writes, tests and fixes one Python policy for a robot arm. The final policy runs with zero LLM calls.**
+### The model writes the policy. The robot runs the code.
 
-*Nemotron-first, LLM-agnostic. Default model: NVIDIA Nemotron 3.5 Super VL on Nebius Token Factory.*
+One sentence in, one Python file out. An LLM writes the file, a simulator tests it, a person at the arm judges it, and the LLM fixes what failed. When the robot goes to work there is no model, no network and no token bill.
 
-Built live at Accel AI Innovate: Berlin (2 Dec 2026) for an SO-101 arm with an arm-mounted camera.
-The git log is the provenance: the first commit is from the hackathon day.
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-76B900)](LICENSE)
+[![Python 3.12 or newer](https://img.shields.io/badge/python-3.12%2B-3776AB)](pyproject.toml)
+[![Coder: Nemotron 3.5 Super VL](https://img.shields.io/badge/coder-Nemotron%203.5%20Super%20VL-76B900)](#models)
+[![Served by Nebius Token Factory](https://img.shields.io/badge/served%20by-Nebius%20Token%20Factory-1F2937)](https://tokenfactory.nebius.com)
+[![Simulator: MuJoCo](https://img.shields.io/badge/simulator-MuJoCo-0B7285)](https://mujoco.org)
+[![Arm: SO-101 with LeRobot](https://img.shields.io/badge/arm-SO--101%20with%20LeRobot-E8590C)](https://github.com/huggingface/lerobot)
+[![LLM calls at run time: 0](https://img.shields.io/badge/LLM%20calls%20at%20run%20time-0-111111)](#where-the-model-sits)
+
+**[The idea](#the-idea)** · **[How it works](#how-it-works)** · **[Results](#results)** · **[Quickstart](#quickstart)** · **[On a real arm](#on-a-real-arm)** · **[Safety](#safety)** · **[Limits](#limits)** · **[Credits](#credits-and-prior-work)**
+
+<img src="docs/assets/report.svg" width="880" alt="Terminal output of caap report: the same model steering the arm live, compared with the policy it wrote. Speed, cost per episode and LLM calls at run time.">
+
+<sub>Real output of caap report. Nemotron 3.5 Super VL with its default reasoning against the policy it wrote, ten simulated episodes each. Details under <a href="#results">Results</a>.</sub>
+
+</div>
+
+> [!IMPORTANT]
+> **Status on 2 December 2026.** Every number on this page was measured in simulation. The path to the physical arm is built and tested against an in-memory arm, and it has not moved a real motor yet. This note changes when it has.
 
 ## The idea
 
-Programming a robot cell by hand is slow. Letting an LLM steer the arm live is slow in a different
-way: every move waits for a model call, every attempt costs tokens, and the behaviour differs from
-run to run. CaaP uses the model once, as an author:
+### A policy you can read
 
-```text
-   task sentence + the skill API (its docstrings are the prompt)
-                         |
-                         v
-        LLM writes policy_vN.py --> static allow-list check --> 10 simulated rollouts
-              ^                          | rejected               | fewer than 9 of 10
-              |                          v                        v
-              +--- feedback: refusals, failures, keyframe images, lessons ---+
-                                         | 9 of 10 or better
-                                         v
-        real-arm trials: you reset the cube, press r, then y or n
-        (before and after camera images go to the coder; a revision must pass sim again first)
-                                         |
-                                         v
-        speed phase: a faster candidate must still pass 10 of 10 in sim, then survive the arm
-                                         |
-                                         v
-        policy_final.py: plain Python, no network, no model, no tokens
+In robotics, a **policy** is whatever turns what the robot sees into what it does next. Most of the time it is a neural network. Images go in, joint angles come out, and what happens in between is weights. Training one usually takes many demonstrations, and nobody can review it before it moves a motor.
+
+A policy can also be a **program**. In 2022, [Code as Policies](https://arxiv.org/abs/2209.07753) showed that "code-writing LLMs can be re-purposed to write robot policy code, given natural language commands". A program is made of things engineers already know how to handle: steps, conditions, measurements, and calls to a small set of robot skills. You can read it, diff it, test it and keep it in git.
+
+CaaP takes that idea and adds what makes code trustworthy everywhere else: **tests, feedback and a release gate**.
+
+### Where the model sits
+
+| | Neural policy | Live LLM agent | CaaP |
+|---|---|---|---|
+| **When the model works** | during training and at every control step | at every turn of every episode | only while the policy is being written |
+| **What runs on the robot** | network weights | whatever the model writes next | one Python file |
+| **Can you review it before it moves?** | no | no, the code does not exist yet | yes, line by line |
+| **What a new situation costs** | new demonstrations | more thinking, on the spot | one more round of the loop |
+| **What the thousandth episode costs** | inference | the same tokens as the first one | motion time only |
+
+### What Apple measured
+
+In November 2026 Apple published [On Agentic Manipulation Policies](https://apple-aiml-research.github.io/ml-amp/) ([paper](https://arxiv.org/abs/2611.09892)). Their system, AMP1, is a policy "in which a generalist AI model commands the manipulator directly, adapting its actions as the task unfolds". The model writes a few lines of Python, a harness runs them, the model looks at the result and writes the next lines.
+
+It works remarkably well: **104 of 108** real-world trials succeeded. It is also slow, and the authors say so: "AMPs are not yet practical, as the robot spends much of each episode waiting for the model to reason." An average successful trial took 280 seconds. The arm was moving for 69 of them.
+
+```mermaid
+%%{init: {"themeVariables": {"pie1": "#76B900", "pie2": "#FACC15", "pieSectionTextColor": "#111111", "pieOpacity": "1", "pieStrokeColor": "#3F6212", "pieOuterStrokeColor": "#3F6212"}}}%%
+pie showData
+    title One successful AMP1 trial on average, in seconds (Apple, Table 1)
+    "Waiting for the model to reason" : 211
+    "Robot moving" : 69
 ```
 
-The policy is code a person can read, review and diff. The same file runs the next thousand
-episodes at the cost of motion time only.
+The paper also names a way out: "reusing generated code". CaaP is what you get when you follow that thought to its end. If tomorrow's job is the same as today's, **keep the code and skip the waiting**.
 
-## Safety and responsible design
+```mermaid
+flowchart TB
+    subgraph LIVE["A live agent thinks in every episode"]
+        direction LR
+        a1["Look"] --> a2["Model<br/>reasons"] --> a3["A few lines<br/>of code"] --> a4["Arm<br/>moves"]
+        a4 -- "again, every turn" --> a1
+    end
+    subgraph CAAP["CaaP thinks once, then repeats"]
+        direction LR
+        b1["Model writes<br/>the policy"] --> b2["Simulator<br/>tests it"] --> b3["Person and<br/>arm test it"] --> b4[["policy_final.py"]] ==> b5["Episode 1, 2, 3 ...<br/>without a model"]
+        b2 -. "what failed" .-> b1
+        b3 -. "what failed" .-> b1
+    end
+    LIVE ~~~ CAAP
+    classDef model fill:#76B900,stroke:#3F6212,color:#111111
+    classDef file fill:#FACC15,stroke:#A16207,color:#111111
+    class a2,b1 model
+    class b4 file
+```
 
-- **Sandbox.** Generated code is checked against an allow-list before it runs (`caap/sandbox.py`: no
-  `while`, no dunder access, no imports except `math`, no string `.format`, no classes) and runs in a
-  separate process with a timeout and a hard kill (`caap/policy_host.py`). It can only call the
-  `Skills` API.
-- **Every motion is validated.** `plan()` refuses a motion that is too fast or leaves the joint range,
-  and names the reason and the step, so the model repairs it instead of the arm testing it.
-- **Sim gate.** `caap real run` refuses a policy whose text has not passed the simulator (exit 3).
-- **A safety layer in front of the arm** (`caap/safety.py`, on top of the quackd LeRobot adapter):
-  keyboard e-stop (Esc or Space, polled every control tick) that holds the pose, joint limits 5 degrees
-  inside the calibrated travel, a per-tick step cap, a tracking-error watchdog, an episode timeout, a
-  pause on a stale camera frame, and Ctrl-C that returns to the rest pose. Real runs default to half
-  speed. Torque is released only at the recorded rest pose.
-- **A human resets every real trial** and gives the verdict. `--yes` skips the start prompt, never the
-  reset key.
-- **Deterministic and auditable.** The final policy makes no model calls. Failures are reported, not
-  hidden: every run writes `events.jsonl`, `llm.jsonl` and `episodes.jsonl`.
-- **Disclosure.** Models and tools are listed under Credits. Closed models are never the default path.
+### What you give up
 
-## Models
+Apple's paper is just as clear about the weakness of programs written before execution: "the generalist model is not in the loop and cannot reconsider the overall control strategy as the task unfolds". That is true of CaaP while an episode runs, and it decides where CaaP belongs.
 
-| Role | Default | Why |
+| A good fit | A poor fit |
+|---|---|
+| The same job, many times over | A different job every time |
+| A known cell where a few things vary | An open and cluttered scene |
+| Slow, deliberate motion | Contact-rich or dynamic motion |
+| Someone has to approve what will run | Nobody will ever read the code |
+
+Between episodes the model comes back. A policy that cannot finish does not improvise. It stops and returns `failed: <reason>`, and the loop hands that reason, the timings and the pictures to the model for the next version.
+
+## How it works
+
+```mermaid
+flowchart TD
+    task(["One sentence: pick up the cube and put it in the bowl"]) --> write
+    know[/"18 skills, the rules, one example, lessons so far"/] --> write
+
+    subgraph S1["1 · Write"]
+        write["LLM writes policy_vN.py"] --> static{"Only allowed code?"}
+        static -- "no, with line numbers" --> write
+    end
+
+    static -- "yes" --> roll
+
+    subgraph S2["2 · Simulate"]
+        roll["10 random cube placements in MuJoCo"] --> gate{"9 of 10 or better?"}
+    end
+
+    gate -- "no: refusals, failing placements, a picture" --> write
+    gate -- "yes" --> trial
+
+    subgraph S3["3 · Real arm"]
+        trial["A person resets the cube and presses r"] --> verdict{"Did it work? y or n"}
+    end
+
+    verdict -- "n: timings, errors, photos before and after" --> write
+    verdict -- "y, twice in a row" --> speed
+
+    subgraph S4["4 · Speed"]
+        speed["LLM shortens the motion"] --> faster{"As reliable and at least 2% faster?"}
+        faster -- "no, with the reason" --> speed
+    end
+
+    faster -- "yes, and it survives the arm" --> final[["policy_final.py"]]
+
+    classDef llm fill:#76B900,stroke:#3F6212,color:#111111
+    classDef check fill:#E0F2FE,stroke:#0369A1,color:#111111
+    classDef human fill:#FFEDD5,stroke:#C2410C,color:#111111
+    classDef done fill:#FACC15,stroke:#A16207,color:#111111
+    class write,speed llm
+    class static,gate,faster,roll check
+    class trial,verdict human
+    class final done
+```
+
+Green is the model, blue is a machine check, orange is a person. A revision made after a failed trial goes back through the static check and the simulator **before** it may touch the arm again.
+
+<details>
+<summary><b>1 · Write.</b> What the model is given, and what it must answer</summary>
+
+<br>
+
+The prompt is built from the task sentence, measured facts about the scene, the docstrings of the 18 skills, the rules of the sandbox, one example policy that shows the file format, and the lessons learned so far. The model has to answer with three things: what it changed and which feedback made it change that, at most three general lessons, and exactly one Python file.
+
+Lessons are kept in [`memory/notes.md`](memory/notes.md), deduplicated and capped at 40 lines, and go into the next prompt.
+
+</details>
+
+<details>
+<summary><b>2 · Simulate.</b> A simulator that is wrong on purpose</summary>
+
+<br>
+
+Ten random cube placements run in MuJoCo with the SO-101 model from MuJoCo Menagerie. The servos lag, and the camera is imperfect by design: noisy pixels, a slightly wrong viewing pose and a constant error of 5 mm that changes from episode to episode. A policy that only works with perfect eyes fails here, where failing is free.
+
+The gate is 9 of 10. Once a version passes, the loop spends up to two more tries on the placements that still fail. This is what Nemotron read after its first version failed, shortened by the details of each placement:
+
+```text
+[SIM FEEDBACK v1] success=0/10 median_time=n/a
+refusals (reason@step): too_fast@0 x14, joint_limit@0 x9
+failing seeds (4 shown of 4):
+  ...
+self-verdict agreement: 10/10
+(attached: wrist-camera keyframe of a failing seed)
+```
+
+Its second version lowered the carry height, gave every move more time, and passed 9 of 10.
+
+</details>
+
+<details>
+<summary><b>3 · Real arm.</b> A person resets, presses one key and judges</summary>
+
+<br>
+
+Simulation never tells the whole story, so the loop asks for a few real trials, five by default. For each one a person puts the cube back, presses `r`, watches, and answers `y` or `n`. The model receives the verdict, the time of every segment, the tracking error, the gripper opening at the grasp, and a photo from before and after. Two successes in a row end this phase.
+
+</details>
+
+<details>
+<summary><b>4 · Speed.</b> Faster only counts if it is still reliable</summary>
+
+<br>
+
+The model is told the current time and the physical floor, the time the arm would need at its speed limit. A faster candidate replaces the current policy only if it passes at least as many simulated placements, is at least 2% faster, and then survives the real arm. Otherwise the loop says why and goes back to the last version that worked.
+
+Below is a real excerpt. Nemotron merges waypoints to save time and breaks the policy, the loop rejects it, and the next version changes four numbers and is accepted.
+
+<img src="docs/assets/loop.svg" width="880" alt="Terminal output of caap run during the speed phase: version 5 scores 0 of 10 and is rejected, version 6 scores 9 of 10 at 13.8 seconds and is accepted.">
+
+</details>
+
+### What a policy looks like
+
+This is part of a policy Nemotron 3.5 Super VL wrote ([the whole file](results/simulation/nemotron-reasoning-off/20261202-120222-pick_place_bowl/policy_final.py)). Every tunable number lives in `PARAMS`, so a later revision can change a number without touching the logic.
+
+```python
+PARAMS = {
+    "hover_z": 0.05,
+    "grasp_z": 0.02,
+    "lift_z": 0.10,
+    "t_approach": 1.2,
+    "t_descend": 0.8,
+    "t_lift": 0.8,
+    "t_transport": 1.2,
+    "grip_force": 60.0,
+    "x_off": 0.0,
+    "y_off": 0.0,
+}
+
+
+def plan_and_execute(s, waypoints):
+    for _ in range(3):
+        plan = s.plan(waypoints)
+        if plan.ok:
+            return s.execute(plan)
+        s.log(f"plan refused: {plan.reason} step {plan.step} joint {plan.joint}")
+        if plan.reason == "too_fast":
+            waypoints = [(w[0], w[1], w[2], w[3], w[4] * 1.4, w[5]) for w in waypoints]
+        else:
+            return False
+    return False
+
+
+def run(s):
+    ...
+    s.mark("grasp")
+    if not plan_and_execute(s, [(x, y, PARAMS["grasp_z"], yaw, PARAMS["t_descend"], 0)]):
+        return "failed: descent refused"
+    s.close_gripper(PARAMS["grip_force"])
+    if not s.is_holding():
+        return "failed: the gripper closed on nothing"
+
+    s.mark("lift")
+    if not plan_and_execute(s, [(x, y, PARAMS["lift_z"], yaw, PARAMS["t_lift"], 1)]):
+        return "failed: lift refused"
+    ...
+```
+
+### Every motion is a question first
+
+A policy never commands a motor. It asks `plan()` whether a list of timed waypoints is possible, and nothing moves until the answer is yes. A refusal says what is wrong and where, so the code can repair it.
+
+```mermaid
+sequenceDiagram
+    participant P as Policy in the sandbox
+    participant S as Skills
+    participant A as Arm
+    P->>S: plan: be 5 cm above the cube in 0.8 s
+    S-->>P: refused: too_fast, step 0, shoulder_lift
+    P->>S: plan: the same point in 1.2 s
+    S-->>P: ok
+    P->>S: execute(plan)
+    loop every 20 ms
+        S->>A: one checked joint command
+        A-->>S: joint angles
+    end
+    S-->>P: finished
+```
+
+| Refusal | Meaning | Usual repair |
 |---|---|---|
-| Coder | `nvidia/Nemotron-3.5-Super-VL` on Nebius Token Factory | writes and revises the policy; takes images; $0.30 in / $0.90 out per 1M tokens |
-| Judge | same model, vision | reads the before and after images of a real trial; advisory, the operator decides |
-| Fast | `nvidia/Nemotron-3_5-Lightning` | cheap helper role |
-| Others | any entry in `config/models.yaml` | `caap run --coder <key>`; no silent fallback when you pick one |
+| `unreachable` | the best solution misses the point by more than 5 mm | move the target |
+| `too_fast` | a joint would exceed its speed limit | give that step more time |
+| `joint_limit` | a joint would leave its range | lower the height or change the yaw |
+| `workspace` | the point is outside the allowed box | move the target |
 
-Reasoning effort is configurable per role. Every call is priced and logged to `llm.jsonl`.
-
-## Quickstart (simulation, no robot)
-
-Python 3.12 or newer. The simulator runs anywhere; the real-arm path is built and tested on Windows 11.
-
-```text
-uv venv -p 3.12
-uv pip install -e ".[dev]"
-copy .env.example .env          # then add NEBIUS_API_KEY (never commit .env)
-
-caap doctor                                  # Python, packages, keys, endpoint
-caap ping --role coder                       # one call: model, latency, tokens, cost
-caap sim run policies/seed_policy.py         # the hand-written baseline policy over 10 seeds
-caap run --task pick_place_bowl --sim-only   # the loop: write, test, revise
-caap report --md --json-report               # REPORT.md and report.json for the latest run
-```
-
-Offline smoke test with no key: `caap run --sim-only --coder stub --phases correctness`.
-
-## Real arm (SO-101 follower, one USB camera on the arm)
-
-```text
-uv pip install -e ".[real]"
-caap robot status                 # read-only
-caap robot teach --name home      # then look, bowl, check
-caap robot look                   # moves to LOOK, saves one frame, says how bright it is
-caap calib fixed                  # one taped cube spot, no vision needed
-caap real run policies/seed_policy.py --trials 2 --speed-scale 0.5
-caap run --task pick_place_bowl   # the full loop, with real trials
-```
-
-The operator guide, with the order of the first-contact checks and the e-stop tests, is
-[docs/OPERATOR.md](docs/OPERATOR.md). Agents and tests never touch the hardware; only the person at
-the table runs `caap robot ...` and `caap real ...`.
+Between two waypoints the hand follows the minimum-jerk curve $s(u) = 10u^3 - 15u^4 + 6u^5$, which starts and ends with zero speed and zero acceleration. Its top speed is 1.875 times its average speed. That is why a move that looks easy on paper can still be refused.
 
 ## Results
 
-Every number comes from `caap report` and is written to `REPORT.md` and `report.json` next to the run
-that produced it. Nothing in this README is typed by hand.
+**One task, in simulation:** pick up a 3 cm cube and put it in a 12 cm bowl, at the half speed the real arm starts with. Every number comes from `caap report` or `caap sim run`, and the reports, the policies and the model logs are in [`results/simulation`](results/simulation).
+
+### The same model, used both ways
+
+The live agent gets the same skills, the same motion checks and a fresh camera picture on every turn. CaaP uses the model once to write the policy, then runs the file.
+
+| Model | Who decides at run time | Success | Time per successful episode | LLM calls | LLM cost | Cost of writing the policy |
+|---|---|---|---|---|---|---|
+| **Nemotron 3.5 Super VL**, default reasoning | live agent | 6 of 10 | 75.4 s | 6.9 | $0.033 | none |
+| | **CaaP policy** | **9 of 10** | **17.6 s** | **0** | **$0** | 10.7 min and $0.10 |
+| **Nemotron 3.5 Super VL**, reasoning off | live agent | 0 of 10 | no success | 10 | $0.008 | none |
+| | **CaaP policy** | **9 of 10** | **13.2 s** | **0** | **$0** | 1.8 min and $0.02 |
+| **Claude Sonnet 5.5**, closed, for comparison | live agent | 10 of 10 | 21.1 s | 3.7 | $0.033 | none |
+| | **CaaP policy** | **10 of 10** | **12.3 s** | **0** | **$0** | 1.8 min and $0.16 |
+
+### Does it hold on placements the loop never saw?
+
+The loop trains on ten placements, so the honest question is how the same file does on fifty new ones.
+
+| Policy | The ten placements of the loop | Fifty new placements | Median time |
+|---|---|---|---|
+| The example in the prompt, with no model involved | 7 of 10 | 38 of 50 | 12.7 s |
+| Written by Nemotron, reasoning off | 9 of 10 | 41 of 50 | 13.2 s |
+| Written by Nemotron, default reasoning | 9 of 10 | 45 of 50 | 18.2 s |
+| Written by Claude | 10 of 10 | 45 of 50 | 12.1 s |
+| The baseline in [`policies/seed_policy.py`](policies/seed_policy.py), written outside the loop | 10 of 10 | 49 of 50 | 14.1 s |
+
+### How to read these numbers
+
+- **Simulation only.** No real-arm result exists yet.
+- **One run per row.** A model writes something different every time, so a second run gives different numbers.
+- **The prompt contains an example.** It shows the file format with a simple attempt at this same task. On its own the example does not pass the 9 of 10 gate, and a test keeps it that way. What the loop adds is the distance from that row to the others. The live agent gets the skill descriptions and no example.
+- **Ten placements are few.** A policy that scores 9 of 10 can be an 80 percent policy, as the second table shows. `caap run --seeds 30` buys a stricter gate for a longer wait.
+- **Reasoning is a dial, not a virtue.** As an author, Nemotron needed 1.8 minutes and 8 calls with reasoning off, and 10.7 minutes and 13 calls with its default reasoning. Both reached 9 of 10. As a live agent it was the other way round: 6 of 10 with reasoning, 0 of 10 without. In the slower run, the version that passed came from the loop's fallback, where the logic is frozen and the model may change only the numbers.
+- **The live agent's clock includes its thinking.** The policy's time is motion only, because there is nothing else.
+
+<details>
+<summary><b>Did the model write the policy, or was it in the prompt?</b> We removed the hint and ran it again</summary>
+
+<br>
+
+A fair question, because the prompt holds an example. So we replaced that example with one for a different task: hover over the bowl, touch nothing, go home. The descriptions of the skills and the rules stayed. Then the loop had to find out on its own how to pick something up.
+
+| Coder | Attempts | Reached the gate | That file on fifty new placements |
+|---|---|---|---|
+| Claude Sonnet 5.5 | 1 | 1, with 10 of 10 at the second version | 49 of 50 |
+| Nemotron 3.5 Super VL, reasoning off | 3 | 2, both with 9 of 10 | 41 of 50, both |
+| Nemotron 3.5 Super VL, default reasoning | 1 | 0, it gave up after 12 versions | none |
+
+So yes, a model can write this policy from the skill descriptions alone. With an open model it does not work every time. Five attempts are an indication, not a statistic. The runs and the exact change to the prompt are in [`results/simulation`](results/simulation#a-prompt-that-never-shows-this-task).
+
+</details>
+
+## Quickstart
+
+You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/). CaaP was developed and tested on Windows 11. The simulation has no known ties to Windows, and nobody has tried it elsewhere yet.
+
+```text
+git clone https://github.com/rokbenko/caap
+cd caap
+uv venv -p 3.12
+uv pip install -e ".[dev]"
+```
+
+Activate the environment, then look around without any key:
+
+```text
+caap ui demo                                                # what the terminal looks like
+caap sim run policies/seed_policy.py                        # a baseline policy, ten placements
+caap run --sim-only --coder stub --phases correctness       # the whole loop with an offline stub
+```
+
+Let a model write the policy. Copy `.env.example` to `.env`, add `NEBIUS_API_KEY`, and never commit that file:
+
+```text
+caap doctor                                                 # Python, packages, keys, endpoint
+caap ping --role coder                                      # one call: latency, tokens, cost
+caap run --sim-only --coder nemotron_super_vl_nebius:none   # write, test, revise, speed up
+caap report --md --json-report                              # REPORT.md and report.json
+```
+
+Then ask the two questions from the results section yourself:
+
+```text
+caap sim run <policy> --seeds 50 --seed-start 100 --speed-scale 0.5     # new placements
+caap baseline agent --backend sim --model nemotron_super_vl_nebius      # the model steers live
+```
+
+<details>
+<summary><b>Every command</b></summary>
+
+<br>
+
+| Command | What it does |
+|---|---|
+| `caap doctor` | checks Python, packages, serial port, camera, API keys and the model endpoint |
+| `caap ping` | makes one model call and prints latency, tokens and cost |
+| `caap robot status`, `jog`, `home`, `teach`, `look` | reads and teaches the arm, always through the safety layer |
+| `caap calib fixed`, `bg`, `spots` | one taped cube spot without vision, or a camera calibration with a measured error |
+| `caap sim run` | runs a policy over random placements and marks it as validated |
+| `caap run` | the loop: write, simulate, real trials, speed |
+| `caap real run` | runs a validated policy on the arm, with no model call |
+| `caap baseline agent` | measures the live agent with the same model and skills |
+| `caap report` | versions, success, time, tokens and dollars, plus the comparison |
+
+Put `--json` or `--ui plain` before the command for scripts and logs, for example `caap --json report`.
+
+</details>
+
+## On a real arm
+
+CaaP drives an **SO-101 follower arm** through [LeRobot](https://github.com/huggingface/lerobot), with one USB camera mounted on the arm. The real-arm path is written for Windows 11.
+
+```text
+uv pip install -e ".[real]"
+caap robot status                                           # read-only, nothing moves
+caap robot teach --name home                                # then look, bowl and check
+caap calib fixed                                            # one taped cube spot, no vision needed
+caap real run policies/seed_policy.py --trials 2            # half speed by default
+caap run --coder nemotron_super_vl_nebius:none              # the full loop, with real trials
+```
+
+Read [docs/OPERATOR.md](docs/OPERATOR.md) first. It has the order of the first checks, the emergency stop test and the ruler test. [docs/RUNBOOK.md](docs/RUNBOOK.md) is the whole session from a taught arm to a report.
+
+## Safety
+
+Code from a language model is untrusted input, whoever made the model. It passes six walls before it reaches a motor, and a person stands next to the last one.
+
+```mermaid
+flowchart TD
+    llm["Text from the LLM"] --> w1["1 · Allow-list. Only known names, no endless loops, no imports but math"]
+    w1 --> w2["2 · Own process. No files, no network, no API keys, and a hard timeout"]
+    w2 --> w3["3 · Eighteen skills. Nothing else can be called"]
+    w3 --> w4["4 · plan(). Every motion is checked before it starts"]
+    w4 --> w5["5 · Simulation gate. A file that never passed the simulator is refused"]
+    w5 --> w6["6 · Safety layer. Joint limits, step limits, watchdogs, every control tick"]
+    w6 --> arm(["Arm"])
+    person["A person resets the scene, presses r, gives the verdict and can stop everything with Esc or Space"] --> w6
+
+    classDef wall fill:#E0F2FE,stroke:#0369A1,color:#111111
+    classDef human fill:#FFEDD5,stroke:#C2410C,color:#111111
+    classDef risk fill:#FEE2E2,stroke:#B91C1C,color:#111111
+    class w1,w2,w3,w4,w5,w6 wall
+    class person human
+    class llm risk
+```
+
+- **The sandbox was attacked on purpose.** [`tests/test_sandbox_redteam.py`](tests/test_sandbox_redteam.py) holds 165 tests, most of them attempts to escape, to flood or to lie to the host process.
+- **An emergency stop holds, it never drops.** Esc or Space stops the motion and keeps the arm stiff. Torque is released only at the recorded rest pose. The power switch stays the real emergency stop.
+- **No policy runs on the arm without a person.** `caap run` and `caap real run` refuse to touch the arm without a terminal, and every real trial waits for its own key press. No flag skips either.
+- **The final policy makes no model call.** The same file gives the same decisions for the same measurements, and it can be read before it runs.
+- **Failures are kept.** Every run writes its events, its episodes and the price of every model call, including the ones that went wrong.
+
+## Models
+
+| Role | Default | What it does |
+|---|---|---|
+| Coder | `nvidia/Nemotron-3.5-Super-VL` on Nebius Token Factory | writes and revises the policy, and reads the pictures |
+| Judge | the same model | looks at the photos of a real trial and gives an opinion. The person decides |
+| Live agent | the same model | steers the arm in `caap baseline agent`, for comparison only |
+
+Nemotron 3.5 Super VL has open weights, takes images, and costs $0.30 per million input tokens and $0.90 per million output tokens on Token Factory. A key suffix sets the reasoning effort, so `nemotron_super_vl_nebius:none` turns it off.
+
+Any OpenAI-compatible endpoint works. Add the provider and the model to [`config/models.yaml`](config/models.yaml) and pass its key with `caap run --coder <key>`. A model you name is never swapped for another one silently. Closed models appear on this page for comparison only and are never the default.
 
 ## Repository map
 
-| Path | What |
-|---|---|
-| `caap/orchestrator.py` | the loop: correctness, real adaptation, speed |
-| `caap/skills.py`, `caap/types.py` | the skill API the policy sees (docstrings are the prompt) |
-| `caap/sandbox.py`, `caap/policy_host.py` | allow-list check and the sandboxed process |
-| `caap/backend_sim.py`, `caap/kinematics.py`, `assets/` | MuJoCo SO-101 scene, servo-lag model, noisy camera detection |
-| `caap/backend_real.py`, `caap/safety.py`, `caap/real_runner.py` | real arm through the quackd adapter, safety layer, trial runner |
-| `caap/llm.py`, `caap/prompts.py`, `caap/judge.py` | provider-agnostic LLM layer (OpenAI-compatible), prompts, vision judge |
-| `caap/events.py`, `caap/ui/` | one event stream; Rich renderer, plain renderer, JSON lines |
-| `caap/report.py`, `caap/report_schema.py` | `report.json` and `REPORT.md` |
-| `config/` | models, SO-101 limits, taught poses, camera, the task |
-| `policies/seed_policy.py` | the hand-written baseline policy |
-| `docs/CONTRACTS.md`, `docs/OPERATOR.md` | frozen interfaces; the operator guide |
+```text
+caap/
+  orchestrator.py                  the loop: correctness, real adaptation, speed
+  prompts.py  llm.py  judge.py     what the model reads, how it is called, the vision opinion
+  skills.py  kinematics.py         the 18 skills, inverse kinematics, plan() and its refusals
+  sandbox.py  policy_host.py       the allow-list and the sandboxed process
+  backend_sim.py  sim_runner.py    the MuJoCo scene with lag and a noisy camera
+  backend_real.py  safety.py       the SO-101 through LeRobot, and the last wall before the motors
+  real_runner.py  perception.py    real trials, the cube detector and the bowl check
+  agent_loop.py                    the live agent, for a fair comparison
+  events.py  ui/  report.py        one event stream, the terminal, the reports
+config/        models, limits, taught poses, camera, the task
+policies/      a baseline policy written outside the loop
+results/       the reports and policies behind the numbers on this page
+docs/          operator guide, runbook, frozen interfaces
+tests/         close to a thousand tests. None of them needs a robot, a key or a network
+```
 
-## Credits and provenance
+A new task is a new file in `config/` plus the skills it needs. The loop, the sandbox, the safety layer and the reports stay the same.
 
-- Design ideas from Apple's AMP1 ("On Agentic Manipulation Policies", arXiv 2611.09892): timed min-jerk
-  waypoints with refusals, images to the coder, a recovery skill, a notes file, reasoning effort as a
-  dial. **No Apple code is included.**
-- Poke & Wiggle's "agentic robotics" skills harness, Code as Policies, and CaP-X for the code-as-policy framing.
-- [LeRobot](https://github.com/huggingface/lerobot) (Apache-2.0) drives the SO-101.
-- The author's own [quackd](https://github.com/rokbenko/quackd) LeRobot adapter (rest pose, torque
-  handling) is reused through the `quackd-lerobot` package, pinned at 0.34.0. It is a dependency that
-  predates the hackathon.
-- [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) `robotstudio_so101` (Apache-2.0)
-  is the simulated arm.
-- Built with Claude Code as the developer tool. Models used by the product are listed under Models
-  and in the results.
+## Limits
+
+- The real arm is still ahead of us. Expect the simulator to be wrong about friction, lag and light.
+- One task, one cube, one bowl in a known place.
+- The camera rides on the arm, so the cube is measured once from above. There is no correction during the approach, and an error of about 5 mm remains.
+- A grasp in the simulator is a geometric test, not a contact simulation.
+- A policy cannot rethink its plan in the middle of an episode. It can retry what its code says, or stop and report.
+- A frozen policy is only as good as the skills it calls. CaaP writes the program, not the skills.
 
 ## Roadmap
 
-- Evaluate on RoboLab-120 (Franka, Isaac Lab) with a held-out-seed protocol. The public leaderboard
-  currently pauses submissions.
-- More tasks (a new task is a new YAML) and more LeRobot arms.
+- The same comparison on the physical arm, with the failures next to the successes.
+- A stricter gate with more placements, and held-out placements in every report.
+- A second and a third task, to find out how much of the loop really carries over.
+- RoboLab-120 with a held-out protocol, once its public leaderboard accepts submissions again.
+
+## Credits and prior work
+
+CaaP stands on other people's ideas. What it borrowed, and where it lives now:
+
+| Idea | From | In this repository |
+|---|---|---|
+| A language model can write the policy as a program | [Code as Policies](https://arxiv.org/abs/2209.07753), Liang et al., 2022 | the whole approach |
+| "Timed TCP waypoints with gripper commands, which the harness checks and executes, or refuses with the reason" | [Apple AMP1](https://apple-aiml-research.github.io/ml-amp/), 2026 | `plan()` and `execute()` |
+| Smooth minimum-jerk timing, pictures instead of descriptions, a recovery skill, a notes file, reasoning effort as a dial | [Apple AMP1](https://arxiv.org/abs/2611.09892), 2026 | `kinematics.py`, `prompts.py`, `recover()`, `memory/notes.md`, `config/models.yaml` |
+| Practise in simulation, then ask for a limited number of real trials | [Poke & Wiggle](https://pokeandwiggle.com/blog/agentic-robotics), 2026 | the budget of the loop |
+
+**No Apple code is included.** The ideas are implemented from the published descriptions. The code-as-policy framing also owes to CaP-X.
+
+Built on [LeRobot](https://github.com/huggingface/lerobot) for the arm, [MuJoCo](https://mujoco.org) and the SO-101 model of [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) for the simulation, and the author's own [quackd](https://github.com/rokbenko/quackd) adapter for rest pose and torque handling. quackd existed before the hackathon and is used as a dependency.
+
+CaaP was built at [Accel AI Innovate: Berlin](https://builderbase.com/event/accel-ai-innovate-berlin) on 2 December 2026, with Claude Code as the developer tool. The git log shows the day, commit by commit.
 
 ## License
 
-Apache-2.0.
+[Apache 2.0](LICENSE)

@@ -1,0 +1,178 @@
+{
+  "task": "pick_place_bowl",
+  "result": {
+    "ok": true,
+    "run_dir": "runs\\20261202-120222-pick_place_bowl",
+    "policy_path": "runs\\20261202-120222-pick_place_bowl\\policy_final.py",
+    "best_version": 8,
+    "first_time_s": 15.42,
+    "best_time_s": 13.22,
+    "stopped_by": "",
+    "totals": {
+      "minutes": 1.76,
+      "elapsed_s": 105.8,
+      "iterations": 8,
+      "sim_runs": 8,
+      "real_trials": 0,
+      "llm_calls": 8,
+      "tokens_in": 39027,
+      "tokens_out": 6349,
+      "usd": 0.017422,
+      "sim_success": 9,
+      "sim_total": 10,
+      "real_success": 0,
+      "real_total": 0,
+      "median_time_s": 13.22,
+      "first_time_s": 15.42
+    },
+    "message": "v8 passed: sim 9/10, 13.22 s"
+  },
+  "versions": [
+    {
+      "version": 1,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 9
+      },
+      "changes": [
+        "look() then detect_cube() to locate the cube from the taught camera pose",
+        "refine_cube() for a better grasp estimate, then descend with jaws open at the cube yaw",
+        "close the gripper, verify with is_holding(), then lift straight up",
+        "transport to the bowl centre at lift height, open the gripper to release",
+        "go_home() and confirm with cube_in_bowl(); return \"done\" only on success"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 2,
+      "phase": "correctness",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 15.42,
+      "refusals": {
+        "too_fast@0": 15
+      },
+      "changes": [
+        "Reduced lift_z from 0.15 to 0.10 m to stay within joint limits while clearing the cube",
+        "Increased all segment durations to avoid too_fast refusals (approach 2.0 s, descend 1.5 s, lift 1.5 s, transport 2.0 s)",
+        "Kept the same detect \u2192 approach \u2192 grasp \u2192 lift \u2192 transport \u2192 release \u2192 home sequence"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 3,
+      "phase": "correctness",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 15.92,
+      "refusals": {
+        "too_fast@0": 15
+      },
+      "changes": [
+        "Increased t_descend from 1.5 to 2.0 s to eliminate too_fast refusals on the grasp descent",
+        "Kept lift_z at 0.10 m to stay within joint limits",
+        "Kept all other durations generous to avoid too_fast refusals"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 4,
+      "phase": "correctness",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 16.92,
+      "refusals": {
+        "too_fast@0": 15
+      },
+      "changes": [
+        "Increased t_descend from 2.0 to 3.0 s to eliminate too_fast refusals on the grasp descent",
+        "Kept lift_z at 0.10 m to stay within joint limits",
+        "Kept all other durations generous to avoid too_fast refusals"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 5,
+      "phase": "speed",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 24
+      },
+      "changes": [
+        "Merged approach and descend into one waypoint (hover\u2192grasp) to save time",
+        "Merged lift and transport into one waypoint (lift\u2192bowl) to save time",
+        "Reduced all t_arrive values to the minimum that avoids too_fast refusals",
+        "Lowered hover_z to 0.04 m to shorten travel distance",
+        "Open gripper during final descent over the bowl (grip=0 at bowl waypoint)"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 6,
+      "phase": "speed",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 13.82,
+      "refusals": {
+        "too_fast@0": 28
+      },
+      "changes": [
+        "Reduced t_approach from 2.0 to 1.5 s",
+        "Reduced t_descend from 1.5 to 1.0 s",
+        "Reduced t_lift from 1.5 to 1.0 s",
+        "Reduced t_transport from 2.0 to 1.5 s",
+        "Kept the same waypoint structure as the accepted base policy"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 7,
+      "phase": "speed",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 24
+      },
+      "changes": [
+        "Merged approach and descend into one waypoint (hover\u2192grasp) to save time",
+        "Merged lift and transport into one waypoint (lift\u2192bowl) to save time",
+        "Reduced all t_arrive values to the minimum that avoids too_fast refusals",
+        "Lowered hover_z to 0.04 m to shorten travel distance",
+        "Open gripper during final descent over the bowl (grip=0 at bowl waypoint)"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 8,
+      "phase": "speed",
+      "sim_success": 9,
+      "sim_total": 10,
+      "median_time_s": 13.22,
+      "refusals": {
+        "too_fast@0": 39
+      },
+      "changes": [
+        "Reduced t_approach from 1.5 to 1.2 s",
+        "Reduced t_descend from 1.0 to 0.8 s",
+        "Reduced t_lift from 1.0 to 0.8 s",
+        "Reduced t_transport from 1.5 to 1.2 s"
+      ],
+      "real_success": null,
+      "real_total": null
+    }
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "task": "pick_place_bowl",
+  "result": {
+    "ok": true,
+    "run_dir": "runs\\20261202-114250-pick_place_bowl",
+    "policy_path": "runs\\20261202-114250-pick_place_bowl\\policy_final.py",
+    "best_version": 4,
+    "first_time_s": 13.1,
+    "best_time_s": 12.32,
+    "stopped_by": "",
+    "totals": {
+      "minutes": 1.82,
+      "elapsed_s": 109.4,
+      "iterations": 4,
+      "sim_runs": 4,
+      "real_trials": 0,
+      "llm_calls": 4,
+      "tokens_in": 28382,
+      "tokens_out": 10534,
+      "usd": 0.162104,
+      "sim_success": 10,
+      "sim_total": 10,
+      "real_success": 0,
+      "real_total": 0,
+      "median_time_s": 12.32,
+      "first_time_s": 13.1
+    },
+    "message": "v4 passed: sim 10/10, 12.32 s"
+  },
+  "versions": [
+    {
+      "version": 1,
+      "phase": "correctness",
+      "sim_success": 8,
+      "sim_total": 10,
+      "median_time_s": 13.54,
+      "refusals": {
+        "too_fast@0": 40,
+        "joint_limit@0": 8
+      },
+      "changes": [
+        "First version, so this is the plan. Look, then refine_cube to hover above the cube with the jaws open, descend and grasp at the detected yaw, lift, carry over the bowl, release, go home.",
+        "Every motion goes through a go() helper that plans first and, on too_fast, stretches the times and retries, at most twice. After that it falls back to move_to.",
+        "The grasp is verified with is_holding(). If the gripper closed on nothing, it reopens and retries once from a fresh look.",
+        "The cube is released high over the bowl centre, above the 4 cm walls (release z 0.09). Then the arm goes home and cube_in_bowl() decides the result.",
+        "All tunables (heights, times, offsets, force) are in PARAMS, with x_off and y_off defaulting to 0."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 2,
+      "phase": "correctness",
+      "sim_success": 10,
+      "sim_total": 10,
+      "median_time_s": 13.1,
+      "refusals": {
+        "too_fast@0": 21
+      },
+      "changes": [
+        "Seeds 2 and 3 had joint_limit refusals on the lift, both with the cube near the base (x\u22480.16\u20130.18). A tip height of 0.13 m is not reachable there with the gripper pointing down. I lowered lift_z to 0.08 m, which still clears the 4 cm walls with the cube held.",
+        "If the lift is still refused with joint_limit, lift_go retries at the lower heights in lift_z_fallbacks (two retries at most) before failing.",
+        "The go() helper now also repairs joint_limit by lowering the waypoint heights.",
+        "Initial step times are longer (descend 1.1 s, transport 1.8 s) to cut the 40 too_fast refusals.",
+        "The rest is unchanged: 8/10 seeds already succeeded, so I left the grasp and release logic alone."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 3,
+      "phase": "speed",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 94,
+        "too_fast@1": 2
+      },
+      "changes": [
+        "Merged the lift and the transport into one two-waypoint plan. The last waypoint carries grip 0, so the jaws open during the final approach over the bowl. The separate release step is gone unless the gripper still reads closed.",
+        "Shortened the look to 0.6 s and the hover height to 0.04 m. This cuts the approach and descent time, since the 1.4 s detect and 2.36 s approach segments were the slow front end.",
+        "The descent to the grasp is now 0.5 s, the gripper opens to 60 in 0.2 s and closes in 0.3 s, and the lift and transport times are tighter. too_fast refusals cost no robot time, so aggressive first guesses are fine, and time_stretch is 1.25 so a repair adds little.",
+        "Kept the proven safety logic: lift_z of 0.08 m with fallbacks for the joint limit near the base, the is_holding check with one retry, and the status check. 10/10 sim success is the baseline to protect.",
+        "go_home is asked for a short duration and the speed limit stretches it as needed. Home was the slowest segment, at 3.6 s."
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 4,
+      "phase": "speed",
+      "sim_success": 10,
+      "sim_total": 10,
+      "median_time_s": 12.32,
+      "refusals": {
+        "too_fast@0": 41
+      },
+      "changes": [
+        "The merged candidate scored 0/10, and I can't tell which of its changes caused that. I went back to the accepted version's logic and changed only a few timing PARAMS.",
+        "Reverted the risky edits: hover height 0.07 m, jaws at 100, release as a separate open at the bowl, and the default go_home. Any of these could have broken the grasp or the drop.",
+        "Shortened t_descend from 1.1 to 0.8 s, t_lift from 0.9 to 0.7 s, t_transport from 1.8 to 1.4 s, and t_look from 1.0 to 0.6 s. A too_fast refusal costs no robot time, and time_stretch is 1.25, so a repair adds little.",
+        "Kept the proven safety logic: lift_z of 0.08 m with fallbacks for the joint limit near the base, the is_holding retry, and the status check."
+      ],
+      "real_success": null,
+      "real_total": null
+    }
+  ]
+}

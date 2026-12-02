@@ -1,0 +1,249 @@
+{
+  "task": "pick_place_bowl",
+  "result": {
+    "ok": false,
+    "run_dir": "runs\\20261202-121933-pick_place_bowl",
+    "policy_path": null,
+    "best_version": null,
+    "first_time_s": null,
+    "best_time_s": null,
+    "stopped_by": "",
+    "totals": {
+      "minutes": 6.62,
+      "elapsed_s": 397.4,
+      "iterations": 12,
+      "sim_runs": 12,
+      "real_trials": 0,
+      "llm_calls": 11,
+      "tokens_in": 48673,
+      "tokens_out": 46545,
+      "usd": 0.056492,
+      "sim_success": 0,
+      "sim_total": 0,
+      "real_success": 0,
+      "real_total": 0,
+      "median_time_s": null,
+      "first_time_s": null
+    },
+    "message": "no policy passed (out of iterations)"
+  },
+  "versions": [
+    {
+      "version": 1,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 9
+      },
+      "changes": [
+        "Look at the work area and detect the cube, then refine the grasp position using refine_cube()",
+        "Open the gripper, approach the cube at a safe height, descend to grasp depth, and close the gripper",
+        "Verify the grasp with is_holding(), then lift the cube to a safe transport height",
+        "Move to the bowl center, descend to release height, and open the gripper",
+        "Return to HOME and verify the cube is in the bowl with cube_in_bowl()"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 2,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 9
+      },
+      "changes": [
+        "Increased all motion durations to avoid too_fast refusals",
+        "Kept the same segment structure but made timing more conservative",
+        "Added a small safety margin by starting approach from refine hover and giving each move more time"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 3,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 30
+      },
+      "changes": [
+        "Added yaw normalization to [-45, 45] to avoid wrist joint limits from extreme grasp angles",
+        "Added a safe_z intermediate waypoint before descending to approach, reducing joint strain",
+        "Increased all durations further (3.5s+ for moves, 2.5s+ for grasp/release)",
+        "Enhanced go() repair logic: for joint_limit, adjust yaw by 45\u00b0 and slightly increase time",
+        "Split transport into two steps: lift to safe height, then move over bowl, then descend"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 4,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 30
+      },
+      "changes": [
+        "Added s.go_home() after refine_cube to reset to a known safe pose before planning, eliminating joint_limit@0 on the first waypoint",
+        "Increased all durations further (4.0s+ for moves, 3.0s+ for grasp/release)",
+        "Simplified joint_limit repair to just normalize yaw and increase time",
+        "Kept the two-step descent (safe_z then approach_z) for safety"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 5,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 27
+      },
+      "changes": [
+        "Removed the s.go_home() call before approach; the arm is already at the refine_cube hover pose, so starting from there avoids the HOME\u2192cube joint limit",
+        "Split the approach into two smaller moves: horizontal reposition at hover height, then vertical descent\u2014this avoids large combined position+yaw changes that trigger joint limits",
+        "Increased all durations further (5.0s+ for moves, 3.5s+ for grasp/release)",
+        "Kept yaw normalization to [-45, 45] for wrist safety"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 6,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 27
+      },
+      "changes": [
+        "Split the lift into two smaller vertical steps (grasp\u2192mid\u2192lift) to avoid joint limits on the path interpolation",
+        "Use yaw=0 for all post-grasp movements (lift, transport, release) to keep the wrist in a safe, central configuration",
+        "Increased all durations further (6.0s+ for moves, 4.0s+ for grasp/release)",
+        "Added status check after close_gripper to confirm grasp before lifting"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 7,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 27
+      },
+      "changes": [
+        "Separated vertical lift from yaw change: lift vertically keeping grasp_yaw first, then reorient to yaw=0 at safe height",
+        "Increased all durations significantly (8.0s+ for moves, 5.0s+ for grasp/release)",
+        "Added s.status() check after close_gripper and s.recover() on error",
+        "Kept x_off/y_off at 0.0 for now since grasp is confirmed working"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 8,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 15,
+        "joint_limit@0": 18
+      },
+      "changes": [
+        "Broke the lift into 4 small vertical increments instead of one big move to avoid joint limits at the grasp pose",
+        "Increased all durations substantially (10s for moves, 6s for grasp/release, 3s per lift step)",
+        "Kept yaw constant during the entire lift, only reorienting to 0\u00b0 at safe height",
+        "Added status check after close_gripper with recover on error"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 9,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 9
+      },
+      "changes": [
+        "start from the seed policy"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 10,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 9
+      },
+      "changes": [
+        "PARAMS edit 1"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 11,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 9
+      },
+      "changes": [
+        "PARAMS edit 2"
+      ],
+      "real_success": null,
+      "real_total": null
+    },
+    {
+      "version": 12,
+      "phase": "correctness",
+      "sim_success": 0,
+      "sim_total": 10,
+      "median_time_s": null,
+      "refusals": {
+        "too_fast@0": 14,
+        "joint_limit@0": 9
+      },
+      "changes": [
+        "PARAMS edit 3"
+      ],
+      "real_success": null,
+      "real_total": null
+    }
+  ]
+}

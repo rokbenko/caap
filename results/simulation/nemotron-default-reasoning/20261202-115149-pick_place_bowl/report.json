@@ -1,0 +1,1328 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-02T12:30:35+01:00",
+  "illustrative": false,
+  "task": {
+    "name": "pick_place_bowl",
+    "text": "Pick up the cube and put it in the bowl.",
+    "coder": "Nemotron 3.5 Super VL via Nebius Token Factory",
+    "judge": "Nemotron 3.5 Super VL via Nebius Token Factory"
+  },
+  "models": [
+    {
+      "key": "nemotron_super_vl_nebius",
+      "id": "nvidia/Nemotron-3.5-Super-VL",
+      "provider": "nebius",
+      "open_weights": true,
+      "role": "coder, agent",
+      "price_in": 0.3,
+      "price_out": 0.9
+    }
+  ],
+  "synthesis": {
+    "minutes": 10.744089059034984,
+    "iterations": 14,
+    "sim_runs": 14,
+    "real_trials": 0,
+    "llm_calls": 13,
+    "tokens_in": 69869,
+    "tokens_out": 91985,
+    "usd": 0.10374720000000001,
+    "versions": [
+      {
+        "version": 1,
+        "phase": "correctness",
+        "sim_success": 0,
+        "sim_total": 10,
+        "median_time_s": null,
+        "refusals": {
+          "too_fast@0": 19,
+          "joint_limit@0": 27
+        },
+        "changes": [
+          "Plan: look() → detect_cube() → refine_cube() to get the grasp pose, then execute approach, grasp, lift, transport, release, and home segments.",
+          "Use s.plan() with up to two slow-down retries on refusal; fall back to \"failed\" if it still refuses.",
+          "Check s.status() after each motion and call s.recover() at most once on error.",
+          "Grasp at the refine_cube() result with x_off / y_off corrections from PARAMS (default 0.0).",
+          "End at HOME with the gripper open and verify with s.cube_in_bowl()."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.011492400000000002
+      },
+      {
+        "version": 2,
+        "phase": "correctness",
+        "sim_success": 3,
+        "sim_total": 10,
+        "median_time_s": 17.26,
+        "refusals": {
+          "too_fast@0": 26,
+          "joint_limit@0": 3
+        },
+        "changes": [
+          "Normalize cube yaw to [-45, 45] degrees to minimize wrist roll and avoid joint-limit refusals.",
+          "Smarter plan repair: on too_fast increase step time; on joint_limit/unreachable raise z slightly and/or rotate yaw by 90° (cube is symmetric).",
+          "Slightly higher grasp_z (0.025) and lower lift_z (0.12) to stay clear of joint limits while grasping and lifting.",
+          "Keep the same segment structure: detect → approach → grasp → lift → transport → release → home."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0100023
+      },
+      {
+        "version": 3,
+        "phase": "correctness",
+        "sim_success": 7,
+        "sim_total": 10,
+        "median_time_s": 18.32,
+        "refusals": {
+          "too_fast@0": 24,
+          "joint_limit@0": 6
+        },
+        "changes": [
+          "Increased all move durations to reduce too_fast refusals.",
+          "Lowered grasp_z to 0.015 m so the jaws engage the cube’s sides rather than passing over it.",
+          "Added an explicit s.open_gripper() before the approach to guarantee the jaws are fully open.",
+          "Kept yaw normalization to [-45, 45] to avoid wrist joint limits.",
+          "Simplified release: descend to release_z, open, then go home (removed the extra lift)."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.010524299999999999
+      },
+      {
+        "version": 4,
+        "phase": "correctness",
+        "sim_success": 7,
+        "sim_total": 10,
+        "median_time_s": 20.02,
+        "refusals": {
+          "too_fast@0": 21,
+          "joint_limit@0": 6
+        },
+        "changes": [
+          "Lowered grasp_z to 0.01 m so the jaws engage the cube’s sides instead of passing over it.",
+          "Increased all move durations to reduce too_fast refusals.",
+          "Lift now uses yaw = 0° (neutral wrist) instead of the grasp yaw to avoid wrist joint limits at the workspace edge.",
+          "Kept joint_limit repair: raise z slightly and rotate yaw by 90° (cube is symmetric)."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.010724400000000002
+      },
+      {
+        "version": 5,
+        "phase": "correctness",
+        "sim_success": 7,
+        "sim_total": 10,
+        "median_time_s": 19.12,
+        "refusals": {
+          "too_fast@0": 16,
+          "joint_limit@0": 6
+        },
+        "changes": [
+          "Raised grasp_z to 0.02 m so the jaws close on the cube’s sides instead of passing under it.",
+          "Kept the grasp yaw through lift and transport to avoid wrist roll near the workspace edge (the main cause of joint_limit on lift).",
+          "Increased all move durations further to cut down too_fast refusals.",
+          "joint_limit repair now raises z and resets yaw to neutral (0°) rather than rolling the wrist by 90°."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0080739
+      },
+      {
+        "version": 6,
+        "phase": "correctness",
+        "sim_success": 7,
+        "sim_total": 10,
+        "median_time_s": 20.12,
+        "refusals": {
+          "too_fast@0": 9,
+          "too_fast@1": 7,
+          "joint_limit@1": 6
+        },
+        "changes": [
+          "Split lift into a small clearance move at grasp yaw, then a reoriented lift to carry height at neutral yaw to avoid wrist joint limits.",
+          "Lowered grasp_z to 0.015 m to better engage the cube sides.",
+          "Increased move durations to reduce too_fast refusals.",
+          "joint_limit repair now raises z more aggressively and resets yaw to neutral."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.009776100000000001
+      },
+      {
+        "version": 7,
+        "phase": "correctness",
+        "sim_success": 7,
+        "sim_total": 10,
+        "median_time_s": 21.72,
+        "refusals": {
+          "too_fast@0": 9,
+          "joint_limit@0": 6
+        },
+        "changes": [
+          "Removed the mid-air yaw reorientation during lift; the arm now keeps the grasp yaw from approach through release to avoid joint_limit on the lift waypoint.",
+          "Lowered grasp_z to 0.01 m so the jaws close lower on the cube sides and reduce “closed on nothing” failures.",
+          "Increased all move durations further to suppress too_fast refusals.",
+          "Kept the joint_limit repair that raises z and resets yaw to neutral as a fallback."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.006168
+      },
+      {
+        "version": 8,
+        "phase": "correctness",
+        "sim_success": 7,
+        "sim_total": 10,
+        "median_time_s": 21.06,
+        "refusals": {
+          "too_fast@0": 9,
+          "too_fast@1": 7,
+          "joint_limit@1": 6
+        },
+        "changes": [
+          "Removed the redundant approach waypoint since refine_cube() already leaves the arm at the hover pose; descend directly to grasp to eliminate too_fast@0 on approach.",
+          "Raised grasp_z to 0.02 m so the jaws close on the cube sides rather than passing under it, fixing “closed on nothing”.",
+          "Split lift into two waypoints (clear then full height) at the same grasp yaw to give the arm a gentler path and reduce joint_limit on the lift.",
+          "Increased all move durations further to suppress too_fast refusals."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0088827
+      },
+      {
+        "version": 9,
+        "phase": "correctness",
+        "sim_success": 7,
+        "sim_total": 10,
+        "median_time_s": 18.32,
+        "refusals": {
+          "too_fast@0": 24,
+          "joint_limit@0": 6
+        },
+        "changes": [
+          "start from the seed policy"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.0
+      },
+      {
+        "version": 10,
+        "phase": "correctness",
+        "sim_success": 9,
+        "sim_total": 10,
+        "median_time_s": 17.62,
+        "refusals": {
+          "too_fast@0": 23
+        },
+        "changes": [
+          "PARAMS edit 1"
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": true,
+        "usd": 0.005364600000000001
+      },
+      {
+        "version": 11,
+        "phase": "speed",
+        "sim_success": 9,
+        "sim_total": 10,
+        "median_time_s": 15.44,
+        "refusals": {
+          "too_fast@0": 14,
+          "too_fast@1": 10
+        },
+        "changes": [
+          "Merged lift and transport into one plan() call with two waypoints, removing a full plan/execute round-trip and saving roughly one second.",
+          "Dropped the separate approach segment; the arm descends directly from the refine_cube hover pose to grasp_z, eliminating the approach waypoint and its too_fast refusals.",
+          "Lowered lift_z to 0.08 m and release_z to 0.02 m to shorten vertical travel while keeping safe clearance.",
+          "Open the gripper during the final descent by setting grip=0 on the release waypoint, removing a separate open_gripper() dwell before home.",
+          "Shortened all move durations and used a 1.6× repair multiplier on too_fast refusals to stay close to the speed floor without triggering refusals."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": false,
+        "usd": 0.0079932
+      },
+      {
+        "version": 12,
+        "phase": "speed",
+        "sim_success": 9,
+        "sim_total": 10,
+        "median_time_s": 16.06,
+        "refusals": {
+          "too_fast@0": 33
+        },
+        "changes": [
+          "Kept all segments separate (detect, approach, grasp, lift, transport, release, home) for reliability instead of merging lift and transport.",
+          "Used grip=0 on the release waypoint so the gripper opens while descending to the bowl, saving a separate open_gripper() call.",
+          "Added normalize_yaw() to keep wrist yaw within ±45° and avoid joint_limit refusals.",
+          "Set t_descend to 1.5 s and t_lift to 1.0 s for safer, more reliable motion profiles.",
+          "Open the gripper in the approach segment before descending to grasp."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": false,
+        "usd": 0.0043224000000000005
+      },
+      {
+        "version": 13,
+        "phase": "speed",
+        "sim_success": 7,
+        "sim_total": 10,
+        "median_time_s": 16.06,
+        "refusals": {
+          "too_fast@0": 29,
+          "joint_limit@0": 6
+        },
+        "changes": [
+          "Added normalize_yaw() to keep wrist yaw within ±45° and avoid joint_limit refusals.",
+          "Kept all segments separate (detect, approach, grasp, lift, transport, release, home) for reliability.",
+          "Used grip=0 on the release waypoint so the gripper opens while descending to the bowl.",
+          "Added is_holding() check after close_gripper() to confirm grasp before lifting.",
+          "Used conservative timings (t_descend 1.5 s, t_lift 1.0 s, t_transport 2.0 s) to avoid too_fast refusals."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": false,
+        "usd": 0.0043773
+      },
+      {
+        "version": 14,
+        "phase": "speed",
+        "sim_success": 7,
+        "sim_total": 10,
+        "median_time_s": 16.42,
+        "refusals": {
+          "too_fast@0": 36,
+          "joint_limit@0": 2
+        },
+        "changes": [
+          "Simplified go() to only slow down on too_fast refusals, matching the proven example pattern.",
+          "Kept normalize_yaw() to clamp wrist yaw to ±45° and avoid joint_limit refusals.",
+          "Kept is_holding() check after close_gripper() to confirm grasp before lifting.",
+          "Kept grip=0 on the release waypoint so the gripper opens while descending to the bowl.",
+          "Kept segments separate (detect, approach, grasp, lift, transport, release, home) for reliability."
+        ],
+        "real_success": null,
+        "real_total": null,
+        "accepted": false,
+        "usd": 0.0060456
+      }
+    ]
+  },
+  "policy": {
+    "path": "runs/20261202-115149-pick_place_bowl/policy_final.py",
+    "sim_success": 9,
+    "sim_total": 10,
+    "real_success": 0,
+    "real_total": 0,
+    "median_time_s": 17.62,
+    "first_time_s": 17.62,
+    "floor_s": null,
+    "llm_calls": 0,
+    "usd_per_episode": 0.0
+  },
+  "agent": {
+    "model_key": "nemotron_super_vl_nebius",
+    "backend": "sim",
+    "episodes": 10,
+    "successes": 6,
+    "median_wall_s": 75.444,
+    "median_llm_s": 54.144000000000005,
+    "median_motion_s": 20.939999999999998,
+    "calls_per_episode": 6.9,
+    "tokens_in_per_episode": 17886.8,
+    "tokens_out_per_episode": 30226.7,
+    "usd_per_episode": 0.03257007,
+    "rows": [
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": false,
+        "wall_s": 274.012,
+        "llm_s": 249.672,
+        "motion_s": 24.34,
+        "llm_calls": 10,
+        "tokens_in": 26674,
+        "tokens_out": 54610,
+        "usd": 0.0571512,
+        "version": "agent-78c9f975",
+        "model_key": "nemotron_super_vl_nebius",
+        "seed": 0,
+        "placement": "seed0",
+        "refusals": [
+          "too_fast@0",
+          "too_fast@0",
+          "too_fast@0",
+          "joint_limit@0",
+          "joint_limit@0",
+          "joint_limit@0",
+          "joint_limit@0"
+        ],
+        "recoveries": 0,
+        "error": "the cube was not in the bowl after 10 turns",
+        "notes": {
+          "turns": 10,
+          "max_turns": 10,
+          "wall_cap_s": 300.0,
+          "stopped_by": "turn limit",
+          "images_sent": 10,
+          "reasoning_tokens": 52861,
+          "models": {
+            "nemotron_super_vl_nebius": 10
+          },
+          "model_ids": [
+            "nvidia/Nemotron-3.5-Super-VL"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 1,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 13.189,
+              "motion_s": 4.56,
+              "snippet": "found = s.look()\nif found:\n    cube = s.detect_cube()\n    if cube is not None:\n        refined = s.refine_cube(hover_z=0.05)\n        if refined is not None:\n            plan = s.plan([(refined[0], refined[1], 0.05, refined[2], 1.5, 100)])\n            if plan.ok:\n                s.execute(plan)\n            else:\n                s.log(f\"refused {plan.reason}\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.214, 0.045) yaw 13.8 [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 75 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.24 s [t=3.06s] refine_cube: cube at (0.214, 0.045) yaw 13.8 plan refusals this turn (reason@step): too_fast@0 robot time this turn: 4.6 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 7.088,
+              "motion_s": 0.56,
+              "snippet": "s.close_gripper(force_pct=60.0, duration=0.4)\nholding = s.is_holding()\nbowl = s.bowl_pose()\ns.log(f\"holding={holding} bowl=({bowl[0]:.3f}, {bowl[1]:.3f})\")\n",
+              "result": "ok log: [t=5.12s] close_gripper: opening 0.0 [t=5.12s] holding=False bowl=(0.220, -0.080) robot time this turn: 0.6 s"
+            },
+            {
+              "turn": 3,
+              "llm_s": 7.402,
+              "motion_s": 4.06,
+              "snippet": "s.open_gripper(width=100.0, duration=0.5)\nfound = s.look()\nif found:\n    cube = s.detect_cube()\n    if cube is not None:\n        plan = s.plan([(cube[0], cube[1], 0.05, cube[2], 2.0, 100)])\n        if plan.ok:\n            s.execute(plan)\n        else:\n            s.log(f\"refused {plan.reason}\")\n",
+              "result": "ok log: [t=5.72s] move stretched from 1.00 s to 1.05 s (speed limit) [t=7.18s] look: cube at (0.207, 0.048) yaw 16.6 robot time this turn: 4.1 s"
+            },
+            {
+              "turn": 4,
+              "llm_s": 12.098,
+              "motion_s": 0.56,
+              "snippet": "s.close_gripper(force_pct=60.0, duration=0.4)\nholding = s.is_holding()\ns.log(f\"holding={holding}\")\nif holding:\n    bowl = s.bowl_pose()\n    plan = s.plan([(bowl[0], bowl[1], 0.1, 0.0, 2.0, 0)])\n    if plan.ok:\n        s.execute(plan)\n        s.open_gripper(width=100.0, duration=0.3)\n",
+              "result": "ok log: [t=9.74s] close_gripper: opening 0.0 [t=9.74s] holding=False robot time this turn: 0.6 s"
+            },
+            {
+              "turn": 5,
+              "llm_s": 18.885,
+              "motion_s": 6.26,
+              "snippet": "s.look()\nrefined = s.refine_cube(hover_z=0.03)\nif refined is not None:\n    plan = s.plan([(refined[0], refined[1], 0.02, refined[2], 2.0, 100)])\n    if plan.ok:\n        s.execute(plan)\n        s.close_gripper(force_pct=60.0, duration=0.4)\n    else:\n        s.log(f\"refused {plan.reason}\")\n",
+              "result": "ok log: [t=11.18s] look: cube at (0.207, 0.044) yaw 13.9 [t=11.18s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 85 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.42 s [t=11.18s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 61 deg/s (limit 60 = vmax 120 x speed scale ..."
+            },
+            {
+              "turn": 6,
+              "llm_s": 6.298,
+              "motion_s": 6.08,
+              "snippet": "s.open_gripper(width=100.0, duration=0.5)\ns.look()\ncube = s.detect_cube()\nif cube is not None:\n    plan = s.plan([(cube[0], cube[1], 0.02, cube[2], 3.0, 100)])\n    if plan.ok:\n        s.execute(plan)\n        s.close_gripper(force_pct=60.0, duration=0.4)\n    else:\n        s.log(f\"refused {plan.reason}\")\n",
+              "result": "ok log: [t=16.60s] move stretched from 1.00 s to 1.51 s (speed limit) [t=18.52s] look: cube at (0.214, 0.048) yaw 13.6 [t=22.08s] close_gripper: opening 19.0 robot time this turn: 6.1 s"
+            },
+            {
+              "turn": 7,
+              "llm_s": 28.284,
+              "motion_s": 0.66,
+              "snippet": "s.close_gripper(force_pct=80.0, duration=0.5)\nholding = s.is_holding()\ns.log(f\"holding={holding}\")\nif holding:\n    bowl = s.bowl_pose()\n    plan = s.plan([(0.214, 0.048, 0.15, 13.6, 2.0, 0), (bowl[0], bowl[1], 0.1, 0.0, 4.0, 0)])\n    if plan.ok:\n        s.execute(plan)\n        s.open_gripper(width=100.0, duration=0.3)\n    else:\n        s.log(f\"plan refused: {plan.reason}\")\n",
+              "result": "ok log: [t=22.74s] close_gripper: opening 19.0 [t=22.74s] holding=True [t=22.74s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.0 deg, allowed [-90, 90]; change the target position or yaw [t=22.74s] plan refused: joint_limit plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 0.7 s"
+            },
+            {
+              "turn": 8,
+              "llm_s": 14.537,
+              "motion_s": 0.0,
+              "snippet": "bowl = s.bowl_pose()\ns.log(f\"bowl at {bowl}, holding cube, lifting with neutral yaw\")\nplan = s.plan([(0.214, 0.048, 0.16, 0.0, 3.0, 0)])\nif plan.ok:\n    s.execute(plan)\n    plan2 = s.plan([(bowl[0], bowl[1], 0.16, 0.0, 3.0, 0)])\n    if plan2.ok:\n        s.execute(plan2)\n    else:\n        s.log(f\"bowl approach refused {plan2.reason}\")\nelse:\n    s.log(f\"lift refused {plan.reason}\")\n",
+              "result": "ok log: [t=22.74s] bowl at [0.22, -0.08], holding cube, lifting with neutral yaw [t=22.74s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.5 deg, allowed [-90, 90]; change the target position or yaw [t=22.74s] lift refused joint_limit plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 9,
+              "llm_s": 29.648,
+              "motion_s": 0.0,
+              "snippet": "bowl = s.bowl_pose()\ns.log(f\"bowl at {bowl}; transporting held cube with grasp yaw 13.6\")\nplan = s.plan([\n    (0.214, 0.048, 0.15, 13.6, 2.0, 1),\n    (bowl[0], bowl[1], 0.15, 13.6, 4.0, 1),\n    (bowl[0], bowl[1], 0.05, 13.6, 6.0, 1),\n])\nif plan.ok:\n    s.execute(plan)\n    s.open_gripper(width=100.0, duration=0.3)\n    s.go_home(duration=1.5)\nelse:\n    s.log(f\"transport refused {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=22.74s] bowl at [0.22, -0.08]; transporting held cube with grasp yaw 13.6 [t=22.74s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.0 deg, allowed [-90, 90]; change the target position or yaw [t=22.74s] transport refused joint_limit step 0 plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 10,
+              "llm_s": 112.243,
+              "motion_s": 1.6,
+              "snippet": "bowl = s.bowl_pose()\ns.log(f\"bowl at {bowl}; cube held, transporting with neutral high wrist\")\nplan = s.plan([(0.214, 0.048, 0.25, 0.0, 2.5, 1),\n               (bowl[0], bowl[1], 0.25, 0.0, 5.0, 1),\n               (bowl[0], bowl[1], 0.04, 0.0, 7.0, 1)])\nif plan.ok:\n    s.execute(plan)\n    s.open_gripper(width=100.0, duration=0.3)\n    s.go_home(duration=1.5)\nelse:\n    s.log(f\"refused {plan.reason}@{plan.step}; going home\")\n    s.go_home(duration=1.5)\n",
+              "result": "ok log: [t=22.74s] bowl at [0.22, -0.08]; cube held, transporting with neutral high wrist [t=22.74s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.7 deg, allowed [-90, 90]; change the target position or yaw [t=22.74s] refused joint_limit@0; going home plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 1.6 s"
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": false,
+        "wall_s": 291.93,
+        "llm_s": 284.97,
+        "motion_s": 6.96,
+        "llm_calls": 10,
+        "tokens_in": 29448,
+        "tokens_out": 71780,
+        "usd": 0.07343639999999999,
+        "version": "agent-78c9f975",
+        "model_key": "nemotron_super_vl_nebius",
+        "seed": 1,
+        "placement": "seed1",
+        "refusals": [
+          "too_fast@0",
+          "joint_limit@0",
+          "joint_limit@0",
+          "joint_limit@0",
+          "joint_limit@0",
+          "joint_limit@0",
+          "joint_limit@1",
+          "joint_limit@0",
+          "joint_limit@0"
+        ],
+        "recoveries": 0,
+        "error": "the cube was not in the bowl after 10 turns",
+        "notes": {
+          "turns": 10,
+          "max_turns": 10,
+          "wall_cap_s": 300.0,
+          "stopped_by": "turn limit",
+          "images_sent": 10,
+          "reasoning_tokens": 69120,
+          "models": {
+            "nemotron_super_vl_nebius": 10
+          },
+          "model_ids": [
+            "nvidia/Nemotron-3.5-Super-VL"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 2,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 0.957,
+              "motion_s": 1.4,
+              "snippet": "s.look()\n",
+              "result": "ok value: True log: [t=1.40s] look: cube at (0.202, 0.091) yaw -40.0 robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 6.338,
+              "motion_s": 1.66,
+              "snippet": "cube = s.detect_cube()\nif cube is not None:\n    s.log(f\"cube detected at {cube}\")\nelse:\n    s.log(\"cube not detected\")\n\ngrasp = s.refine_cube(hover_z=0.05)\nif grasp is not None:\n    s.log(f\"refined grasp pose at {grasp}\")\nelse:\n    s.log(\"refine_cube returned None\")\n\nbowl = s.bowl_pose()\ns.log(f\"bowl centre at {bowl}\")\n",
+              "result": "ok log: [t=1.40s] cube detected at [0.20154800948263193, 0.09101596561416365, -39.962841050003135] [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 80 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.34 s [t=3.06s] refine_cube: cube at (0.202, 0.091) yaw -40.0 [t=3.06s] refined grasp pose at [0.201548009..."
+            },
+            {
+              "turn": 3,
+              "llm_s": 57.821,
+              "motion_s": 3.9,
+              "snippet": "cube_x, cube_y, cube_yaw = 0.20154800948263193, 0.09101596561416365, -39.962841050003135\nbowl_x, bowl_y = 0.22, -0.08\nplan = s.plan([\n    (cube_x, cube_y, 0.05, cube_yaw, 2.5, 0),\n    (cube_x, cube_y, 0.02, cube_yaw, 3.3, 0),\n])\nif plan.ok:\n    ok = s.execute(plan)\n    if ok:\n        s.close_gripper(force_pct=60, duration=0.4)\n        plan2 = s.plan([\n            (cube_x, cube_y, 0.15, cube_yaw, 0.8, 1),\n            (bowl_x, bowl_y, 0.15, cube_yaw, 3.3, 1),\n            (bowl_x, bowl_y, 0.05, cube_yaw, 4.1, 1),\n            (bowl_x, bowl_y, 0.05, cube_yaw, 4.5, 0),\n        ])\n        if plan2.ok:\n            ok2 = s.execute(plan2)\n            if ok2:\n                s.go_home(duration=1.5)\n   ",
+              "result": "ok log: [t=6.96s] close_gripper: opening 18.9 [t=6.96s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.0 deg, allowed [-90, 90]; change the target position or yaw plan2 refused joint_limit step 0 plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 3.9 s"
+            },
+            {
+              "turn": 4,
+              "llm_s": 15.745,
+              "motion_s": 0.0,
+              "snippet": "x, y, z, yaw = s.tcp()\nbowl_x, bowl_y = s.bowl_pose()\nplan = s.plan([\n    (x, y, 0.15, yaw, 2.0, 1),\n    (bowl_x, bowl_y, 0.15, yaw, 4.0, 1),\n    (bowl_x, bowl_y, 0.05, yaw, 4.8, 1),\n    (bowl_x, bowl_y, 0.05, yaw, 5.2, 0),\n    (bowl_x, bowl_y, 0.15, yaw, 6.0, 0),\n])\nif plan.ok:\n    ok = s.execute(plan)\n    if ok:\n        s.go_home(duration=1.5)\n    else:\n        s.log(\"execute failed\")\nelse:\n    s.log(f\"plan refused {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=6.96s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.0 deg, allowed [-90, 90]; change the target position or yaw [t=6.96s] plan refused joint_limit step 0 plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 5,
+              "llm_s": 16.525,
+              "motion_s": 0.0,
+              "snippet": "x, y, z, current_yaw = s.tcp()\nbowl_x, bowl_y = s.bowl_pose()\ns.log(f\"tcp: ({x:.3f}, {y:.3f}, {z:.3f}) yaw={current_yaw:.1f} holding={s.is_holding()}\")\nplan = s.plan([\n    (x, y, 0.15, 0.0, 2.0, 1),\n    (bowl_x, bowl_y, 0.15, 0.0, 4.0, 1),\n    (bowl_x, bowl_y, 0.05, 0.0, 4.8, 1),\n    (bowl_x, bowl_y, 0.05, 0.0, 5.2, 0),\n    (bowl_x, bowl_y, 0.15, 0.0, 6.0, 0),\n])\nif plan.ok:\n    ok = s.execute(plan)\n    if ok:\n        s.go_home(duration=1.5)\n    else:\n        s.log(\"execute failed\")\nelse:\n    s.log(f\"plan refused {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=6.96s] tcp: (0.201, 0.091, 0.020) yaw=-130.0 holding=True [t=6.96s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.4 deg, allowed [-90, 90]; change the target position or yaw [t=6.96s] plan refused joint_limit step 0 plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 6,
+              "llm_s": 29.528,
+              "motion_s": 0.0,
+              "snippet": "x, y, z, current_yaw = s.tcp()\nbowl_x, bowl_y = s.bowl_pose()\ns.log(f\"tcp=({x:.3f},{y:.3f},{z:.3f}) yaw={current_yaw:.1f} holding={s.is_holding()} bowl=({bowl_x:.2f},{bowl_y:.2f})\")\nyaw = current_yaw\nplan = s.plan([\n    (x, y, 0.15, yaw, 2.0, 1),\n    (bowl_x, bowl_y, 0.15, yaw, 4.0, 1),\n    (bowl_x, bowl_y, 0.05, yaw, 4.8, 1),\n    (bowl_x, bowl_y, 0.05, yaw, 5.2, 0),\n    (bowl_x, bowl_y, 0.15, yaw, 6.0, 0),\n])\nif plan.ok:\n    ok = s.execute(plan)\n    if ok:\n        s.go_home(duration=1.5)\n    else:\n        s.log(\"execute failed\")\nelse:\n    s.log(f\"plan refused {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=6.96s] tcp=(0.201,0.091,0.020) yaw=-130.0 holding=True bowl=(0.22,-0.08) [t=6.96s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.0 deg, allowed [-90, 90]; change the target position or yaw [t=6.96s] plan refused joint_limit step 0 plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 7,
+              "llm_s": 103.733,
+              "motion_s": 0.0,
+              "snippet": "bowl_x, bowl_y = s.bowl_pose()\nplan = s.plan([\n    (0.15, 0.0, 0.10, 0.0, 2.0, 1),\n    (bowl_x, bowl_y, 0.15, 0.0, 4.0, 1),\n    (bowl_x, bowl_y, 0.05, 0.0, 4.8, 1),\n    (bowl_x, bowl_y, 0.05, 0.0, 5.2, 0),\n    (bowl_x, bowl_y, 0.15, 0.0, 6.0, 0),\n])\nif plan.ok:\n    ok = s.execute(plan)\n    if ok:\n        s.go_home(duration=1.5)\n    else:\n        s.log(\"execute failed\")\nelse:\n    s.log(f\"plan refused {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=6.96s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.3 deg, allowed [-90, 90]; change the target position or yaw [t=6.96s] plan refused joint_limit step 0 plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 8,
+              "llm_s": 15.434,
+              "motion_s": 0.0,
+              "snippet": "x, y, z, current_yaw = s.tcp()\nbowl_x, bowl_y = s.bowl_pose()\nnew_yaw = -40.0  # equivalent to -130 deg modulo 90, keeps wrist_flex off the limit\nplan = s.plan([\n    (x, y, 0.02, new_yaw, 1.5, 1),   # rotate wrist to safe angle while low\n    (x, y, 0.15, new_yaw, 3.0, 1),   # lift cube\n    (bowl_x, bowl_y, 0.15, new_yaw, 5.0, 1),  # travel to bowl\n    (bowl_x, bowl_y, 0.05, new_yaw, 5.8, 1),  # lower into bowl\n    (bowl_x, bowl_y, 0.05, new_yaw, 6.2, 0),  # open gripper to release\n    (bowl_x, bowl_y, 0.15, new_yaw, 7.0, 0),  # lift clear\n])\nif plan.ok:\n    ok = s.execute(plan)\n    if ok:\n        s.go_home(duration=1.5)\n    else:\n        s.log(\"execute failed\")\nelse:\n    s.log(f\"plan refused",
+              "result": "ok log: [t=6.96s] plan refused: refused joint_limit at step 1 (wrist_flex): wrist_flex would need 90.6 deg, allowed [-90, 90]; change the target position or yaw [t=6.96s] plan refused joint_limit step 1 plan refusals this turn (reason@step): joint_limit@1 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 9,
+              "llm_s": 12.597,
+              "motion_s": 0.0,
+              "snippet": "x, y, z, current_yaw = s.tcp()\nbowl_x, bowl_y = s.bowl_pose()\nplan = s.plan([\n    (x, y, 0.15, 0.0, 2.0, 1),\n    (bowl_x, bowl_y, 0.15, 0.0, 4.0, 1),\n    (bowl_x, bowl_y, 0.05, 0.0, 5.0, 1),\n    (bowl_x, bowl_y, 0.05, 0.0, 5.4, 0),\n    (bowl_x, bowl_y, 0.15, 0.0, 6.0, 0),\n])\nif plan.ok:\n    ok = s.execute(plan)\n    if ok:\n        s.go_home(duration=1.5)\n    else:\n        s.log(\"execute failed\")\nelse:\n    s.log(f\"plan refused {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=6.96s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.4 deg, allowed [-90, 90]; change the target position or yaw [t=6.96s] plan refused joint_limit step 0 plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 10,
+              "llm_s": 26.292,
+              "motion_s": 0.0,
+              "snippet": "x, y, z, cyaw = s.tcp()\nbx, by = s.bowl_pose()\nplan = s.plan([\n    (bx, by, 0.15, cyaw, 3.0, 1),\n    (bx, by, 0.05, cyaw, 4.0, 1),\n    (bx, by, 0.05, cyaw, 4.4, 0),\n    (bx, by, 0.15, cyaw, 5.4, 0),\n])\nif plan.ok:\n    ok = s.execute(plan)\n    if ok:\n        s.go_home(duration=1.5)\n    else:\n        s.log(\"execute failed\")\nelse:\n    s.log(f\"refused {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=6.96s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.3 deg, allowed [-90, 90]; change the target position or yaw [t=6.96s] refused joint_limit step 0 plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 0.0 s"
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 40.081,
+        "llm_s": 23.561,
+        "motion_s": 16.52,
+        "llm_calls": 4,
+        "tokens_in": 8401,
+        "tokens_out": 5625,
+        "usd": 0.007582800000000001,
+        "version": "agent-78c9f975",
+        "model_key": "nemotron_super_vl_nebius",
+        "seed": 2,
+        "placement": "seed2",
+        "refusals": [
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 4,
+          "max_turns": 10,
+          "wall_cap_s": 300.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 4,
+          "reasoning_tokens": 4906,
+          "models": {
+            "nemotron_super_vl_nebius": 4
+          },
+          "model_ids": [
+            "nvidia/Nemotron-3.5-Super-VL"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 3,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 2.095,
+              "motion_s": 1.4,
+              "snippet": "s.look(duration=1.0)\ncube = s.detect_cube()\nif cube is not None:\n    s.log(f\"Cube detected at x={cube[0]:.3f}, y={cube[1]:.3f}, yaw={cube[2]:.1f}\")\nelse:\n    s.log(\"Cube not detected\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.175, 0.045) yaw 24.6 [t=1.40s] Cube detected at x=0.175, y=0.045, yaw=24.6 robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 1.67,
+              "motion_s": 1.66,
+              "snippet": "grasp = s.refine_cube(hover_z=0.05)\nif grasp is not None:\n    s.log(f\"Refined grasp at x={grasp[0]:.3f}, y={grasp[1]:.3f}, yaw={grasp[2]:.1f}\")\nelse:\n    s.log(\"Refine failed\")\n",
+              "result": "ok log: [t=1.40s] plan refused: refused too_fast at step 0 (elbow_flex): elbow_flex would move at 76 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.27 s [t=3.06s] refine_cube: cube at (0.175, 0.045) yaw 24.6 [t=3.06s] Refined grasp at x=0.175, y=0.045, yaw=24.6 plan refusals this turn (reason@step): too_fast@0 robot time this turn: 1.7 s"
+            },
+            {
+              "turn": 3,
+              "llm_s": 14.665,
+              "motion_s": 4.66,
+              "snippet": "# Descend to grasp position (refined cube pose: x=0.175, y=0.045, yaw=24.6)\nok_down = s.move_to(x=0.175, y=0.045, z=0.02, yaw_deg=24.6, duration=2.0)\ns.log(f\"Descend to grasp: {ok_down}\")\n# Close gripper to grasp the cube\ns.close_gripper(force_pct=60.0, duration=0.5)\nheld = s.is_holding()\ns.log(f\"Is holding cube: {held}\")\n# Lift cube to safe transport height\nok_up = s.move_to(x=0.175, y=0.045, z=0.1, yaw_deg=24.6, duration=2.0)\ns.log(f\"Lift cube: {ok_up}\")\n",
+              "result": "ok log: [t=5.06s] Descend to grasp: True [t=5.72s] close_gripper: opening 19.1 [t=5.72s] Is holding cube: True [t=7.72s] Lift cube: True robot time this turn: 4.7 s"
+            },
+            {
+              "turn": 4,
+              "llm_s": 5.131,
+              "motion_s": 7.7,
+              "snippet": "bowl = s.bowl_pose()\ns.log(f\"Bowl at x={bowl[0]:.3f}, y={bowl[1]:.3f}\")\nok1 = s.move_to(x=bowl[0], y=bowl[1], z=0.08, yaw_deg=24.6, duration=2.0)\ns.log(f\"Move above bowl: {ok1}\")\nok2 = s.move_to(x=bowl[0], y=bowl[1], z=0.02, yaw_deg=24.6, duration=1.5)\ns.log(f\"Lower to release: {ok2}\")\ns.open_gripper(width=100.0, duration=0.5)\nok3 = s.move_to(x=bowl[0], y=bowl[1], z=0.1, yaw_deg=24.6, duration=1.5)\ns.log(f\"Lift after release: {ok3}\")\ns.go_home(duration=2.0)\n",
+              "result": "ok log: [t=7.72s] Bowl at x=0.220, y=-0.080 [t=9.72s] Move above bowl: True [t=11.22s] Lower to release: True [t=13.32s] Lift after release: True robot time this turn: 7.7 s",
+              "home_s": 1.1
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 53.416,
+        "llm_s": 38.076,
+        "motion_s": 15.34,
+        "llm_calls": 3,
+        "tokens_in": 5956,
+        "tokens_out": 9625,
+        "usd": 0.0104493,
+        "version": "agent-78c9f975",
+        "model_key": "nemotron_super_vl_nebius",
+        "seed": 3,
+        "placement": "seed3",
+        "refusals": [
+          "too_fast@0",
+          "joint_limit@3",
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 3,
+          "max_turns": 10,
+          "wall_cap_s": 300.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 3,
+          "reasoning_tokens": 8981,
+          "models": {
+            "nemotron_super_vl_nebius": 3
+          },
+          "model_ids": [
+            "nvidia/Nemotron-3.5-Super-VL"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 4,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 0.84,
+              "motion_s": 1.4,
+              "snippet": "s.look()\n",
+              "result": "ok value: True log: [t=1.40s] look: cube at (0.158, 0.035) yaw 17.8 robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 20.249,
+              "motion_s": 1.66,
+              "snippet": "cube = s.detect_cube()\nif cube is None:\n    s.log(\"cube not detected\")\nelse:\n    x, y, yaw = cube\n    grasp = s.refine_cube(hover_z=0.05)\n    if grasp is None:\n        s.log(\"refine failed\")\n    else:\n        gx, gy, gyaw = grasp\n        bx, by = s.bowl_pose()\n        waypoints = [\n            (gx, gy, 0.05, gyaw, 1.0, 0),\n            (gx, gy, 0.025, gyaw, 2.0, 0),\n            (gx, gy, 0.025, gyaw, 2.6, 1),\n            (gx, gy, 0.12, gyaw, 3.6, 1),\n            (bx, by, 0.12, gyaw, 5.6, 1),\n            (bx, by, 0.06, gyaw, 6.6, 0),\n            (bx, by, 0.12, gyaw, 7.6, 0),\n        ]\n        p = s.plan(waypoints)\n        if p.ok:\n            s.execute(p)\n        else:\n            s.log(f\"plan ",
+              "result": "ok log: [t=1.40s] plan refused: refused too_fast at step 0 (elbow_flex): elbow_flex would move at 83 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.38 s [t=3.06s] refine_cube: cube at (0.158, 0.035) yaw 17.8 [t=3.06s] plan refused: refused joint_limit at step 3 (wrist_flex): wrist_flex would need 90.8 deg, allowed [-90, 90]; change the target posit..."
+            },
+            {
+              "turn": 3,
+              "llm_s": 16.987,
+              "motion_s": 11.06,
+              "snippet": "s.look()\ncube = s.detect_cube()\nif cube is not None:\n    x, y, yaw = cube\n    grasp = s.refine_cube(hover_z=0.05)\n    if grasp is not None:\n        gx, gy, gyaw = grasp\n        bx, by = s.bowl_pose()\n        waypoints = [\n            (gx, gy, 0.05, gyaw, 2.0, 0),\n            (gx, gy, 0.025, gyaw, 3.0, 0),\n            (gx, gy, 0.025, gyaw, 3.6, 1),\n            (gx, gy, 0.08, gyaw, 4.6, 1),\n            (bx, by, 0.08, gyaw, 6.6, 1),\n            (bx, by, 0.06, gyaw, 7.6, 0),\n        ]\n        p = s.plan(waypoints)\n        if p.ok:\n            s.execute(p)\n",
+              "result": "ok log: [t=3.06s] move stretched from 1.00 s to 1.39 s (speed limit) [t=4.86s] look: cube at (0.160, 0.034) yaw 17.5 [t=4.86s] plan refused: refused too_fast at step 0 (elbow_flex): elbow_flex would move at 82 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.37 s [t=6.52s] refine_cube: cube at (0.160, 0.034) yaw 17.5 plan refusals this turn (reason@s...",
+              "home_s": 1.22
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 74.804,
+        "llm_s": 52.024,
+        "motion_s": 22.78,
+        "llm_calls": 3,
+        "tokens_in": 5927,
+        "tokens_out": 11869,
+        "usd": 0.012460200000000001,
+        "version": "agent-78c9f975",
+        "model_key": "nemotron_super_vl_nebius",
+        "seed": 4,
+        "placement": "seed4",
+        "refusals": [
+          "too_fast@0",
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 3,
+          "max_turns": 10,
+          "wall_cap_s": 300.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 3,
+          "reasoning_tokens": 11409,
+          "models": {
+            "nemotron_super_vl_nebius": 3
+          },
+          "model_ids": [
+            "nvidia/Nemotron-3.5-Super-VL"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 5,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.35,
+              "motion_s": 1.4,
+              "snippet": "s.look()\ncube = s.detect_cube()\ns.log(f\"cube: {cube}\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.244, 0.064) yaw -9.5 [t=1.40s] cube: [0.2436047327581154, 0.0641609633498388, -9.508669229249065] robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 2.27,
+              "motion_s": 2.26,
+              "snippet": "grasp = s.refine_cube(hover_z=0.05)\ns.log(f\"grasp: {grasp}\")\n",
+              "result": "ok log: [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 109 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.81 s [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 78 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >=..."
+            },
+            {
+              "turn": 3,
+              "llm_s": 48.403,
+              "motion_s": 18.02,
+              "snippet": "bowl = s.bowl_pose()\nx, y, yaw = 0.2436047327581154, 0.0641609633498388, -9.508669229249065\nbx, by = bowl\nwaypoints = [\n    (x, y, 0.10, yaw, 3.0, 0),\n    (x, y, 0.02, yaw, 4.5, 0),\n    (x, y, 0.02, yaw, 5.0, 1),\n    (x, y, 0.10, yaw, 7.0, 1),\n    (bx, by, 0.10, yaw, 11.0, 1),\n    (bx, by, 0.02, yaw, 12.5, 1),\n    (bx, by, 0.02, yaw, 13.0, 0),\n    (bx, by, 0.10, yaw, 14.5, 0),\n]\nplan = s.plan(waypoints)\nif plan.ok:\n    ok = s.execute(plan)\n    if ok and s.cube_in_bowl():\n        s.go_home(duration=2.0)\n    elif not ok:\n        s.recover()\n",
+              "result": "ok log: [t=18.16s] move stretched from 1.00 s to 1.11 s (speed limit) [t=19.58s] cube_in_bowl: True robot time this turn: 18.0 s",
+              "home_s": 1.1
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": false,
+        "wall_s": 229.666,
+        "llm_s": 203.386,
+        "motion_s": 26.28,
+        "llm_calls": 10,
+        "tokens_in": 30676,
+        "tokens_out": 48232,
+        "usd": 0.0526116,
+        "version": "agent-78c9f975",
+        "model_key": "nemotron_super_vl_nebius",
+        "seed": 5,
+        "placement": "seed5",
+        "refusals": [
+          "too_fast@0",
+          "too_fast@0",
+          "too_fast@2",
+          "joint_limit@3",
+          "joint_limit@3",
+          "too_fast@0",
+          "too_fast@0",
+          "joint_limit@3",
+          "too_fast@0",
+          "too_fast@0",
+          "joint_limit@0",
+          "too_fast@0",
+          "too_fast@0",
+          "joint_limit@0",
+          "too_fast@0",
+          "too_fast@0",
+          "joint_limit@0",
+          "too_fast@0",
+          "too_fast@0",
+          "joint_limit@0",
+          "joint_limit@0"
+        ],
+        "recoveries": 0,
+        "error": "the cube was not in the bowl after 10 turns",
+        "notes": {
+          "turns": 10,
+          "max_turns": 10,
+          "wall_cap_s": 300.0,
+          "stopped_by": "turn limit",
+          "images_sent": 10,
+          "reasoning_tokens": 45237,
+          "models": {
+            "nemotron_super_vl_nebius": 10
+          },
+          "model_ids": [
+            "nvidia/Nemotron-3.5-Super-VL"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 6,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.534,
+              "motion_s": 1.4,
+              "snippet": "s.look(duration=1.0)\ncube = s.detect_cube()\nbowl = s.bowl_pose()\ns.log(f\"cube: {cube}, bowl: {bowl}\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.228, 0.083) yaw 5.1 [t=1.40s] cube: [0.22792494210550324, 0.08319056805491402, 5.1124557506652195], bowl: [0.22, -0.08] robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 18.672,
+              "motion_s": 2.26,
+              "snippet": "refined = s.refine_cube(hover_z=0.05)\ns.log(f\"refined: {refined}\")\nif refined is not None:\n    x, y, yaw = refined\n    plan = s.plan([\n        (x, y, 0.10, yaw, 2.0, 0),\n        (x, y, 0.02, yaw, 3.0, 0),\n        (x, y, 0.02, yaw, 1.0, 1),\n        (x, y, 0.15, yaw, 2.0, 1),\n    ])\n    if plan.ok:\n        s.execute(plan)\n    else:\n        s.log(f\"plan refused: {plan.reason} step {plan.step}\")\nelse:\n    s.log(\"refine_cube returned None\")\n",
+              "result": "ok log: [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 101 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.69 s [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 72 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >=..."
+            },
+            {
+              "turn": 3,
+              "llm_s": 14.02,
+              "motion_s": 0.0,
+              "snippet": "x, y, yaw = 0.22792494210550324, 0.08319056805491402, 5.1124557506652195\nbx, by = 0.22, -0.08\n\nplan = s.plan([\n    (x, y, 0.10, yaw, 2.5, 0),\n    (x, y, 0.02, yaw, 4.5, 0),\n    (x, y, 0.02, yaw, 5.0, 1),\n    (x, y, 0.15, yaw, 7.0, 1),\n    (bx, by, 0.15, yaw, 9.0, 1),\n    (bx, by, 0.02, yaw, 11.0, 1),\n    (bx, by, 0.02, yaw, 11.5, 0),\n    (bx, by, 0.15, yaw, 13.5, 0),\n])\n\nif plan.ok:\n    s.execute(plan)\n    s.go_home()\nelse:\n    s.log(f\"plan refused: {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=3.66s] plan refused: refused joint_limit at step 3 (wrist_flex): wrist_flex would need 90.3 deg, allowed [-90, 90]; change the target position or yaw [t=3.66s] plan refused: joint_limit step 3 plan refusals this turn (reason@step): joint_limit@3 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 4,
+              "llm_s": 12.904,
+              "motion_s": 0.0,
+              "snippet": "x, y = 0.22792494210550324, 0.08319056805491402\nbx, by = 0.22, -0.08\n\nplan = s.plan([\n    (x, y, 0.10, 0.0, 2.5, 0),\n    (x, y, 0.02, 0.0, 4.5, 0),\n    (x, y, 0.02, 0.0, 5.0, 1),\n    (x, y, 0.15, 0.0, 7.0, 1),\n    (bx, by, 0.15, 0.0, 9.0, 1),\n    (bx, by, 0.02, 0.0, 11.0, 1),\n    (bx, by, 0.02, 0.0, 11.5, 0),\n    (bx, by, 0.15, 0.0, 13.5, 0),\n])\n\nif plan.ok:\n    s.execute(plan)\n    s.go_home()\nelse:\n    s.log(f\"plan refused: {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=3.66s] plan refused: refused joint_limit at step 3 (wrist_flex): wrist_flex would need 90.3 deg, allowed [-90, 90]; change the target position or yaw [t=3.66s] plan refused: joint_limit step 3 plan refusals this turn (reason@step): joint_limit@3 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 5,
+              "llm_s": 22.116,
+              "motion_s": 4.12,
+              "snippet": "s.look()\nrefined = s.refine_cube(hover_z=0.05)\nif refined is None:\n    s.log(\"refine_cube returned None\")\nelse:\n    x, y, yaw = refined\n    bx, by = s.bowl_pose()\n    plan = s.plan([\n        (x, y, 0.12, yaw, 3.0, 0),\n        (x, y, 0.04, yaw, 5.5, 0),\n        (x, y, 0.04, yaw, 6.0, 1),\n        (x, y, 0.15, yaw, 8.0, 1),\n        (bx, by, 0.15, yaw, 10.0, 1),\n        (bx, by, 0.04, yaw, 12.0, 1),\n        (bx, by, 0.04, yaw, 12.5, 0),\n        (bx, by, 0.15, yaw, 14.5, 0),\n    ])\n    if plan.ok:\n        s.execute(plan)\n        s.go_home()\n    else:\n        s.log(f\"plan refused: {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=3.66s] move stretched from 1.00 s to 1.44 s (speed limit) [t=5.52s] look: cube at (0.231, 0.081) yaw 4.0 [t=5.52s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 103 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.71 s [t=5.52s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift ..."
+            },
+            {
+              "turn": 6,
+              "llm_s": 12.348,
+              "motion_s": 4.14,
+              "snippet": "s.look()\nrefined = s.refine_cube(hover_z=0.05)\nif refined is None:\n    s.log(\"refine_cube returned None\")\nelse:\n    x, y, yaw = refined\n    bx, by = s.bowl_pose()\n    plan = s.plan([\n        (x, y, 0.15, 0.0, 3.0, 0),\n        (x, y, 0.05, 0.0, 5.5, 0),\n        (x, y, 0.05, 0.0, 6.0, 1),\n        (x, y, 0.15, 0.0, 8.0, 1),\n        (bx, by, 0.15, 0.0, 10.0, 1),\n        (bx, by, 0.05, 0.0, 12.0, 1),\n        (bx, by, 0.05, 0.0, 12.5, 0),\n        (bx, by, 0.15, 0.0, 14.5, 0),\n    ])\n    if plan.ok:\n        s.execute(plan)\n        s.go_home()\n    else:\n        s.log(f\"plan refused: {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=7.78s] move stretched from 1.00 s to 1.47 s (speed limit) [t=9.66s] look: cube at (0.231, 0.082) yaw 5.8 [t=9.66s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 103 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.72 s [t=9.66s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift ..."
+            },
+            {
+              "turn": 7,
+              "llm_s": 26.934,
+              "motion_s": 4.14,
+              "snippet": "s.look()\nrefined = s.refine_cube(hover_z=0.05)\nif refined is None:\n    s.log(\"refine_cube returned None\")\nelse:\n    x, y, yaw = refined\n    bx, by = s.bowl_pose()\n    plan = s.plan([\n        (x, y, 0.15, yaw, 4.0, 0),\n        (x, y, 0.05, yaw, 8.0, 0),\n        (x, y, 0.05, yaw, 8.5, 1),\n        (x, y, 0.15, yaw, 11.5, 1),\n        (bx, by, 0.15, yaw, 14.5, 1),\n        (bx, by, 0.05, yaw, 17.0, 1),\n        (bx, by, 0.05, yaw, 17.5, 0),\n        (bx, by, 0.15, yaw, 20.0, 0),\n    ])\n    if plan.ok:\n        s.execute(plan)\n    else:\n        s.log(f\"plan refused: {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=11.92s] move stretched from 1.00 s to 1.48 s (speed limit) [t=13.80s] look: cube at (0.234, 0.086) yaw 5.7 [t=13.80s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 107 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.79 s [t=13.80s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_l..."
+            },
+            {
+              "turn": 8,
+              "llm_s": 13.919,
+              "motion_s": 4.22,
+              "snippet": "s.look()\nrefined = s.refine_cube(hover_z=0.05)\nif refined is None:\n    s.log(\"refine_cube returned None\")\nelse:\n    x, y, yaw = refined\n    bx, by = s.bowl_pose()\n    plan = s.plan([\n        (x, y, 0.20, 0.0, 3.5, 0),\n        (x, y, 0.05, 0.0, 7.0, 0),\n        (x, y, 0.05, 0.0, 7.5, 1),\n        (x, y, 0.20, 0.0, 10.5, 1),\n        (bx, by, 0.20, 0.0, 13.5, 1),\n        (bx, by, 0.05, 0.0, 16.0, 1),\n        (bx, by, 0.05, 0.0, 16.5, 0),\n        (bx, by, 0.20, 0.0, 19.5, 0),\n    ])\n    if plan.ok:\n        s.execute(plan)\n        s.go_home()\n    else:\n        s.log(f\"plan refused: {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=16.06s] move stretched from 1.00 s to 1.55 s (speed limit) [t=18.02s] look: cube at (0.228, 0.078) yaw 5.9 [t=18.02s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 99 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.65 s [t=18.02s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_li..."
+            },
+            {
+              "turn": 9,
+              "llm_s": 25.148,
+              "motion_s": 4.06,
+              "snippet": "s.look()\nrefined = s.refine_cube(hover_z=0.05)\nif refined is None:\n    s.log(\"refine_cube returned None\")\nelse:\n    x, y, yaw = refined\n    bx, by = s.bowl_pose()\n    plan = s.plan([\n        (x, y, 0.30, 0.0, 5.0, 0),\n        (x, y, 0.05, 0.0, 8.0, 0),\n        (x, y, 0.05, 0.0, 8.5, 1),\n        (x, y, 0.30, 0.0, 11.5, 1),\n        (bx, by, 0.30, 0.0, 14.5, 1),\n        (bx, by, 0.05, 0.0, 17.0, 1),\n        (bx, by, 0.05, 0.0, 17.5, 0),\n        (bx, by, 0.30, 0.0, 20.5, 0),\n    ])\n    if plan.ok:\n        s.execute(plan)\n        s.go_home()\n    else:\n        s.log(f\"plan refused: {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=20.28s] move stretched from 1.00 s to 1.40 s (speed limit) [t=22.08s] look: cube at (0.235, 0.082) yaw 5.8 [t=22.08s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 107 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.78 s [t=22.08s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_l..."
+            },
+            {
+              "turn": 10,
+              "llm_s": 55.792,
+              "motion_s": 1.94,
+              "snippet": "s.look()\ncube = s.detect_cube()\nif cube is None:\n    s.log(\"cube not found\")\nelse:\n    x, y, yaw = cube\n    bx, by = s.bowl_pose()\n    plan = s.plan([\n        (x, y, 0.20, yaw, 6.0, 0),\n        (x, y, 0.05, yaw, 9.0, 0),\n        (x, y, 0.05, yaw, 9.5, 1),\n        (x, y, 0.20, yaw, 12.5, 1),\n        (bx, by, 0.20, yaw, 15.5, 1),\n        (bx, by, 0.05, yaw, 18.0, 1),\n        (bx, by, 0.05, yaw, 18.5, 0),\n        (bx, by, 0.20, yaw, 21.5, 0),\n    ])\n    if plan.ok:\n        s.execute(plan)\n    else:\n        s.log(f\"plan refused: {plan.reason} step {plan.step}\")\n",
+              "result": "ok log: [t=24.34s] move stretched from 1.00 s to 1.53 s (speed limit) [t=26.28s] look: cube at (0.224, 0.083) yaw 4.1 [t=26.28s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.0 deg, allowed [-90, 90]; change the target position or yaw [t=26.28s] plan refused: joint_limit step 0 plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 1.9 s"
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 87.359,
+        "llm_s": 65.299,
+        "motion_s": 22.06,
+        "llm_calls": 5,
+        "tokens_in": 11687,
+        "tokens_out": 16034,
+        "usd": 0.0179367,
+        "version": "agent-78c9f975",
+        "model_key": "nemotron_super_vl_nebius",
+        "seed": 6,
+        "placement": "seed6",
+        "refusals": [
+          "too_fast@0",
+          "joint_limit@2",
+          "joint_limit@3"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 5,
+          "max_turns": 10,
+          "wall_cap_s": 300.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 5,
+          "reasoning_tokens": 14857,
+          "models": {
+            "nemotron_super_vl_nebius": 5
+          },
+          "model_ids": [
+            "nvidia/Nemotron-3.5-Super-VL"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 7,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.72,
+              "motion_s": 1.4,
+              "snippet": "s.look(duration=1.0)\ncube = s.detect_cube()\nif cube is not None:\n    s.log(f\"Cube detected at x={cube[0]:.3f}, y={cube[1]:.3f}, yaw={cube[2]:.1f}\")\nelse:\n    s.log(\"Cube not detected\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.206, 0.056) yaw 43.7 [t=1.40s] Cube detected at x=0.206, y=0.056, yaw=43.7 robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 1.626,
+              "motion_s": 1.66,
+              "snippet": "grasp = s.refine_cube(hover_z=0.05)\nbowl = s.bowl_pose()\nif grasp is not None:\n    s.log(f\"Refined grasp at x={grasp[0]:.3f}, y={grasp[1]:.3f}, yaw={grasp[2]:.1f}\")\nelse:\n    s.log(\"Refine failed\")\ns.log(f\"Bowl at x={bowl[0]:.3f}, y={bowl[1]:.3f}\")\n",
+              "result": "ok log: [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 68 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.14 s [t=3.06s] refine_cube: cube at (0.206, 0.056) yaw 43.7 [t=3.06s] Refined grasp at x=0.206, y=0.056, yaw=43.7 [t=3.06s] Bowl at x=0.220, y=-0.080 plan refusals this turn (reason@step): too_fas..."
+            },
+            {
+              "turn": 3,
+              "llm_s": 16.933,
+              "motion_s": 1.42,
+              "snippet": "waypoints = [\n    (0.206, 0.056, 0.02, 43.7, 2.0, 0),\n    (0.206, 0.056, 0.02, 43.7, 2.6, 1),\n    (0.206, 0.056, 0.15, 43.7, 3.6, 1),\n    (0.220, -0.080, 0.15, 43.7, 5.2, 1),\n    (0.220, -0.080, 0.03, 43.7, 6.2, 1),\n    (0.220, -0.080, 0.03, 43.7, 6.8, 0),\n]\nplan = s.plan(waypoints)\nif plan.ok:\n    s.execute(plan)\n    s.log(\"Pick and place executed\")\nelse:\n    s.log(f\"Plan refused: {plan.reason} at step {plan.step}\")\ns.cube_in_bowl()\n",
+              "result": "ok value: False log: [t=3.06s] plan refused: refused joint_limit at step 2 (wrist_flex): wrist_flex would need 90.5 deg, allowed [-90, 90]; change the target position or yaw [t=3.06s] Plan refused: joint_limit at step 2 [t=3.06s] move stretched from 1.00 s to 1.12 s (speed limit) [t=4.48s] cube_in_bowl: False plan refusals this turn (reason@step): joint_limit@2 robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 4,
+              "llm_s": 19.781,
+              "motion_s": 2.86,
+              "snippet": "s.look(duration=1.0)\ncube = s.detect_cube()\nif cube is not None:\n    x, y, yaw = cube\n    yaw_adj = yaw - 90.0\n    bowl = s.bowl_pose()\n    waypoints = [\n        (x, y, 0.10, yaw_adj, 2.5, 0),\n        (x, y, 0.02, yaw_adj, 4.0, 0),\n        (x, y, 0.02, yaw_adj, 4.6, 1),\n        (x, y, 0.15, yaw_adj, 6.1, 1),\n        (bowl[0], bowl[1], 0.15, yaw_adj, 8.1, 1),\n        (bowl[0], bowl[1], 0.03, yaw_adj, 9.1, 1),\n        (bowl[0], bowl[1], 0.03, yaw_adj, 9.7, 0),\n    ]\n    plan = s.plan(waypoints)\n    if plan.ok:\n        s.execute(plan)\ns.cube_in_bowl()\n",
+              "result": "ok value: False log: [t=4.48s] move stretched from 1.00 s to 1.07 s (speed limit) [t=5.96s] look: cube at (0.204, 0.050) yaw 42.2 [t=5.96s] plan refused: refused joint_limit at step 3 (wrist_flex): wrist_flex would need 90.6 deg, allowed [-90, 90]; change the target position or yaw [t=5.96s] move stretched from 1.00 s to 1.07 s (speed limit) [t=7.34s] cube_in_bowl: False plan refusals this turn..."
+            },
+            {
+              "turn": 5,
+              "llm_s": 25.239,
+              "motion_s": 13.62,
+              "snippet": "s.look(duration=1.0)\ncube = s.detect_cube()\nif cube is not None:\n    x, y, yaw = cube\n    bowl = s.bowl_pose()\n    waypoints = [\n        (x, y, 0.10, yaw, 3.0, 0),\n        (x, y, 0.02, yaw, 4.5, 0),\n        (x, y, 0.02, yaw, 5.2, 1),\n        (x, y, 0.08, yaw, 6.2, 1),\n        (bowl[0], bowl[1], 0.08, yaw, 8.2, 1),\n        (bowl[0], bowl[1], 0.03, yaw, 9.7, 1),\n        (bowl[0], bowl[1], 0.03, yaw, 10.4, 0),\n    ]\n    plan = s.plan(waypoints)\n    if plan.ok:\n        s.execute(plan)\ns.cube_in_bowl()\n",
+              "result": "ok value: True log: [t=7.34s] move stretched from 1.00 s to 1.07 s (speed limit) [t=8.82s] look: cube at (0.199, 0.048) yaw 41.0 [t=19.22s] move stretched from 1.00 s to 1.43 s (speed limit) [t=20.96s] cube_in_bowl: True robot time this turn: 13.6 s",
+              "home_s": 1.1
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 97.041,
+        "llm_s": 69.561,
+        "motion_s": 27.48,
+        "llm_calls": 6,
+        "tokens_in": 14829,
+        "tokens_out": 18056,
+        "usd": 0.0206991,
+        "version": "agent-78c9f975",
+        "model_key": "nemotron_super_vl_nebius",
+        "seed": 7,
+        "placement": "seed7",
+        "refusals": [
+          "too_fast@0",
+          "too_fast@0",
+          "too_fast@3",
+          "too_fast@1",
+          "too_fast@0",
+          "too_fast@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 6,
+          "max_turns": 10,
+          "wall_cap_s": 300.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 6,
+          "reasoning_tokens": 16868,
+          "models": {
+            "nemotron_super_vl_nebius": 6
+          },
+          "model_ids": [
+            "nvidia/Nemotron-3.5-Super-VL"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 8,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.144,
+              "motion_s": 1.4,
+              "snippet": "s.look(duration=1.0)\ncube = s.detect_cube()\nif cube is not None:\n    s.log(f\"Cube detected at: {cube}\")\nelse:\n    s.log(\"Cube not detected\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.214, 0.098) yaw 9.6 [t=1.40s] Cube detected at: [0.21365450458387208, 0.09784145847744193, 9.64517971352528] robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 7.578,
+              "motion_s": 2.26,
+              "snippet": "refined = s.refine_cube(hover_z=0.05)\nbowl = s.bowl_pose()\ns.log(f\"Refined cube: {refined}, Bowl: {bowl}\")\n\nif refined is not None:\n    x, y, yaw = refined\n    waypoints = [\n        (x, y, 0.05, yaw, 2.0, 0),\n        (x, y, 0.02, yaw, 3.0, 0),\n        (x, y, 0.02, yaw, 3.5, 1),\n        (x, y, 0.10, yaw, 4.5, 1),\n    ]\n    plan = s.plan(waypoints)\n    if plan.ok:\n        s.execute(plan)\n    else:\n        s.log(f\"Plan refused: {plan.reason} at step {plan.step}\")\nelse:\n    s.log(\"Refine failed\")\n",
+              "result": "ok log: [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 97 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.61 s [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 69 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= ..."
+            },
+            {
+              "turn": 3,
+              "llm_s": 7.097,
+              "motion_s": 5.5,
+              "snippet": "x, y, yaw = 0.21365450458387208, 0.09784145847744193, 9.64517971352528\nwaypoints = [\n    (x, y, 0.05, yaw, 2.0, 0),\n    (x, y, 0.02, yaw, 3.5, 0),\n    (x, y, 0.02, yaw, 4.0, 1),\n    (x, y, 0.10, yaw, 5.5, 1),\n]\nplan = s.plan(waypoints)\nif plan.ok:\n    s.execute(plan)\nelse:\n    s.log(f\"Plan refused: {plan.reason} at step {plan.step}\")\n",
+              "result": "ok robot time this turn: 5.5 s"
+            },
+            {
+              "turn": 4,
+              "llm_s": 11.673,
+              "motion_s": 1.34,
+              "snippet": "bowl_x, bowl_y = s.bowl_pose()\nwaypoints = [\n    (bowl_x, bowl_y, 0.10, 9.6, 2.0, 1),\n    (bowl_x, bowl_y, 0.02, 9.6, 3.0, 1),\n    (bowl_x, bowl_y, 0.02, 9.6, 3.5, 0),\n    (bowl_x, bowl_y, 0.10, 9.6, 4.5, 0),\n]\nplan = s.plan(waypoints)\nif plan.ok:\n    s.execute(plan)\ns.go_home(duration=1.0)\n",
+              "result": "ok log: [t=9.16s] plan refused: refused too_fast at step 1 (wrist_flex): wrist_flex would move at 66 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 1 needs >= 1.10 s, step 3 needs >= 1.10 s [t=9.16s] move stretched from 1.00 s to 1.24 s (speed limit) plan refusals this turn (reason@step): too_fast@1 robot time this turn: 1.3 s"
+            },
+            {
+              "turn": 5,
+              "llm_s": 27.254,
+              "motion_s": 8.66,
+              "snippet": "s.look()\ncube = s.detect_cube()\nif cube is not None:\n    x, y, yaw = cube\n    refined = s.refine_cube(hover_z=0.05)\n    if refined is not None:\n        x, y, yaw = refined\n    waypoints = [\n        (x, y, 0.05, yaw, 1.5, 0),\n        (x, y, 0.02, yaw, 3.0, 0),\n        (x, y, 0.02, yaw, 3.5, 1),\n        (x, y, 0.10, yaw, 5.0, 1),\n    ]\n    plan = s.plan(waypoints)\n    if plan.ok:\n        s.execute(plan)\n    else:\n        s.log(f\"Grasp refused: {plan.reason} at step {plan.step}\")\nelse:\n    s.log(\"Detect failed\")\n",
+              "result": "ok log: [t=11.90s] look: cube at (0.229, 0.098) yaw 10.0 [t=11.90s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 108 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.80 s [t=11.90s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 77 deg/s (limit 60 = vmax 120 x speed scale..."
+            },
+            {
+              "turn": 6,
+              "llm_s": 14.814,
+              "motion_s": 7.22,
+              "snippet": "bowl_x, bowl_y = s.bowl_pose()\nwaypoints = [\n    (bowl_x, bowl_y, 0.10, 0.0, 2.5, 1),\n    (bowl_x, bowl_y, 0.02, 0.0, 4.0, 1),\n    (bowl_x, bowl_y, 0.02, 0.0, 4.5, 0),\n    (bowl_x, bowl_y, 0.10, 0.0, 6.0, 0),\n]\nplan = s.plan(waypoints)\nif plan.ok:\n    s.execute(plan)\nelse:\n    s.log(f\"Bowl plan refused: {plan.reason} at step {plan.step}\")\ns.go_home(duration=1.0)\n",
+              "result": "ok log: [t=25.16s] move stretched from 1.00 s to 1.12 s (speed limit) robot time this turn: 7.2 s",
+              "home_s": 1.1
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": false,
+        "wall_s": 196.459,
+        "llm_s": 156.939,
+        "motion_s": 39.52,
+        "llm_calls": 10,
+        "tokens_in": 26914,
+        "tokens_out": 47494,
+        "usd": 0.0508188,
+        "version": "agent-78c9f975",
+        "model_key": "nemotron_super_vl_nebius",
+        "seed": 8,
+        "placement": "seed8",
+        "refusals": [
+          "too_fast@0",
+          "joint_limit@3",
+          "too_fast@3",
+          "joint_limit@3",
+          "too_fast@0",
+          "joint_limit@3",
+          "joint_limit@3",
+          "joint_limit@3",
+          "too_fast@0",
+          "joint_limit@3"
+        ],
+        "recoveries": 0,
+        "error": "the cube was not in the bowl after 10 turns",
+        "notes": {
+          "turns": 10,
+          "max_turns": 10,
+          "wall_cap_s": 300.0,
+          "stopped_by": "turn limit",
+          "images_sent": 10,
+          "reasoning_tokens": 44777,
+          "models": {
+            "nemotron_super_vl_nebius": 10
+          },
+          "model_ids": [
+            "nvidia/Nemotron-3.5-Super-VL"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 9,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 2.246,
+              "motion_s": 1.4,
+              "snippet": "look_ok = s.look()\nif look_ok:\n    cube = s.detect_cube()\n    if cube is not None:\n        s.log(f\"Cube detected at {cube}\")\n    else:\n        s.log(\"Cube not detected after look\")\n    bowl = s.bowl_pose()\n    s.log(f\"Bowl centre at {bowl}\")\nelse:\n    s.log(\"Look did not find the cube\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.182, 0.101) yaw 24.8 [t=1.40s] Cube detected at [0.18231104915468746, 0.10060732972776698, 24.772481354465413] [t=1.40s] Bowl centre at [0.22, -0.08] robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 1.272,
+              "motion_s": 1.66,
+              "snippet": "refined = s.refine_cube(hover_z=0.05)\nif refined is not None:\n    s.log(f\"Refined cube pose: {refined}\")\nelse:\n    s.log(\"Refine failed, will use raw detection\")\n",
+              "result": "ok log: [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 73 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.22 s [t=3.06s] refine_cube: cube at (0.182, 0.101) yaw 24.8 [t=3.06s] Refined cube pose: [0.18231104915468746, 0.10060732972776698, 24.772481354465413] plan refusals this turn (reason@step): too_f..."
+            },
+            {
+              "turn": 3,
+              "llm_s": 12.366,
+              "motion_s": 0.0,
+              "snippet": "cube = (0.18231104915468746, 0.10060732972776698, 24.772481354465413)\nx, y, yaw = cube\nwaypoints = [\n    (x, y, 0.05, yaw, 2.0, 0),   # hover above cube, gripper open\n    (x, y, 0.01, yaw, 3.0, 0),   # descend to grasp height, gripper open\n    (x, y, 0.01, yaw, 3.4, 1),   # close gripper on cube\n    (x, y, 0.15, yaw, 4.4, 1),   # lift cube to safe height\n]\np = s.plan(waypoints)\nif p.ok:\n    s.execute(p)\n    held = s.is_holding()\n    s.log(f\"Grasp sequence executed, holding={held}\")\nelse:\n    s.log(f\"Grasp plan refused: {p.reason} at step {p.step}\")\n",
+              "result": "ok log: [t=3.06s] plan refused: refused joint_limit at step 3 (wrist_flex): wrist_flex would need 90.3 deg, allowed [-90, 90]; change the target position or yaw [t=3.06s] Grasp plan refused: joint_limit at step 3 plan refusals this turn (reason@step): joint_limit@3 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 4,
+              "llm_s": 4.201,
+              "motion_s": 0.0,
+              "snippet": "cube = (0.18231104915468746, 0.10060732972776698, 24.772481354465413)\nx, y, yaw = cube\n# Use equivalent yaw 24.8 - 90 = -65.2 to reduce wrist roll\nyaw_adj = yaw - 90.0\nwaypoints = [\n    (x, y, 0.05, yaw_adj, 2.5, 0),   # hover above cube, gripper open\n    (x, y, 0.01, yaw_adj, 4.0, 0),   # descend to grasp height, gripper open\n    (x, y, 0.01, yaw_adj, 4.5, 1),   # close gripper on cube\n    (x, y, 0.12, yaw_adj, 5.5, 1),   # lift cube to safe height\n]\np = s.plan(waypoints)\nif p.ok:\n    s.execute(p)\n    held = s.is_holding()\n    s.log(f\"Grasp sequence executed, holding={held}\")\nelse:\n    s.log(f\"Grasp plan refused: {p.reason} at step {p.step}\")\n",
+              "result": "ok log: [t=3.06s] plan refused: refused too_fast at step 3 (wrist_flex): wrist_flex would move at 94 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 3 needs >= 1.56 s [t=3.06s] Grasp plan refused: too_fast at step 3 plan refusals this turn (reason@step): too_fast@3 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 5,
+              "llm_s": 34.239,
+              "motion_s": 0.0,
+              "snippet": "cube = (0.18231104915468746, 0.10060732972776698, 24.772481354465413)\nx, y, yaw = cube\nyaw_adj = yaw - 90.0\nwaypoints = [\n    (x, y, 0.05, yaw_adj, 2.0, 0),\n    (x, y, 0.02, yaw_adj, 4.0, 0),\n    (x, y, 0.02, yaw_adj, 5.0, 1),\n    (x, y, 0.14, yaw_adj, 9.0, 1),\n]\np = s.plan(waypoints)\nif p.ok:\n    ok = s.execute(p)\n    held = s.is_holding()\n    print(f\"grasp execute={ok} holding={held} tcp={s.tcp()}\")\nelse:\n    print(f\"grasp plan refused: {p.reason} at step {p.step}\")\n",
+              "result": "ok log: [t=3.06s] plan refused: refused joint_limit at step 3 (wrist_flex): wrist_flex would need 90.1 deg, allowed [-90, 90]; change the target position or yaw grasp plan refused: joint_limit at step 3 plan refusals this turn (reason@step): joint_limit@3 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 6,
+              "llm_s": 12.872,
+              "motion_s": 3.1,
+              "snippet": "s.look()\ncube = s.detect_cube()\nif cube is None:\n    s.log(\"Cube not detected after look\")\nelse:\n    x, y, yaw = cube\n    refined = s.refine_cube(hover_z=0.05)\n    if refined is not None:\n        x, y, yaw = refined\n    waypoints = [\n        (x, y, 0.08, yaw, 2.5, 0),   # hover above cube, gripper open\n        (x, y, 0.03, yaw, 4.5, 0),   # descend to grasp height, gripper open\n        (x, y, 0.03, yaw, 5.5, 1),   # close gripper on cube\n        (x, y, 0.16, yaw, 8.0, 1),   # lift cube to safe height\n    ]\n    p = s.plan(waypoints)\n    if p.ok:\n        ok = s.execute(p)\n        held = s.is_holding()\n        s.log(f\"Grasp execute={ok} holding={held} tcp={s.tcp()}\")\n    else:\n        s.log(f\"G",
+              "result": "ok log: [t=4.50s] look: cube at (0.185, 0.102) yaw 25.8 [t=4.50s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 77 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.28 s [t=6.16s] refine_cube: cube at (0.185, 0.102) yaw 25.8 [t=6.16s] plan refused: refused joint_limit at step 3 (wrist_flex): wrist_flex would nee..."
+            },
+            {
+              "turn": 7,
+              "llm_s": 24.252,
+              "motion_s": 1.44,
+              "snippet": "s.look()\ncube = s.detect_cube()\nif cube is not None:\n    x, y, yaw = cube\n    waypoints = [\n        (x, y, 0.10, 0.0, 4.0, 0),\n        (x, y, 0.05, 0.0, 8.0, 0),\n        (x, y, 0.05, 0.0, 9.0, 1),\n        (x, y, 0.16, 0.0, 12.0, 1),\n    ]\n    p = s.plan(waypoints)\n    if p.ok:\n        ok = s.execute(p)\n        held = s.is_holding()\n        s.log(f\"Grasp execute={ok} holding={held}\")\n    else:\n        s.log(f\"Refused: {p.reason} at step {p.step}\")\nelse:\n    s.log(\"Cube not detected\")\n",
+              "result": "ok log: [t=7.60s] look: cube at (0.189, 0.102) yaw 23.7 [t=7.60s] plan refused: refused joint_limit at step 3 (wrist_flex): wrist_flex would need 90.1 deg, allowed [-90, 90]; change the target position or yaw [t=7.60s] Refused: joint_limit at step 3 plan refusals this turn (reason@step): joint_limit@3 robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 8,
+              "llm_s": 31.423,
+              "motion_s": 1.4,
+              "snippet": "s.look()\ncube = s.detect_cube()\nif cube is not None:\n    x, y, yaw = cube\n    waypoints = [\n        (x, y, 0.10, 0.0, 3.0, 0),   # move above cube\n        (x, y, 0.04, 0.0, 6.0, 0),   # descend to grasp height\n        (x, y, 0.04, 0.0, 7.0, 1),   # close gripper on cube\n        (x, y, 0.15, 0.0, 10.0, 1),  # lift cube to safe height\n    ]\n    p = s.plan(waypoints)\n    if p.ok:\n        ok = s.execute(p)\n        s.log(f\"Grasp execute={ok} holding={s.is_holding()}\")\n    else:\n        s.log(f\"Refused: {p.reason} at step {p.step}\")\nelse:\n    s.log(\"Cube not detected\")\n",
+              "result": "ok log: [t=9.00s] look: cube at (0.189, 0.101) yaw 23.3 [t=9.00s] plan refused: refused joint_limit at step 3 (wrist_flex): wrist_flex would need 90.2 deg, allowed [-90, 90]; change the target position or yaw [t=9.00s] Refused: joint_limit at step 3 plan refusals this turn (reason@step): joint_limit@3 robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 9,
+              "llm_s": 7.22,
+              "motion_s": 3.06,
+              "snippet": "s.look()\ncube = s.detect_cube()\nif cube is not None:\n    x, y, yaw = cube\n    refined = s.refine_cube(hover_z=0.05)\n    if refined is not None:\n        x, y, yaw = refined\n    yaw = ((yaw + 45) % 90) - 45\n    waypoints = [\n        (x, y, 0.08, yaw, 3.0, 0),\n        (x, y, 0.04, yaw, 6.0, 0),\n        (x, y, 0.04, yaw, 7.0, 1),\n        (x, y, 0.16, yaw, 11.0, 1),\n    ]\n    p = s.plan(waypoints)\n    if p.ok:\n        ok = s.execute(p)\n        s.log(f\"Grasp execute={ok} holding={s.is_holding()}\")\n    else:\n        s.log(f\"Refused: {p.reason} at step {p.step}\")\nelse:\n    s.log(\"Cube not detected\")\n",
+              "result": "ok log: [t=10.40s] look: cube at (0.190, 0.102) yaw 25.0 [t=10.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 80 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.33 s [t=12.06s] refine_cube: cube at (0.190, 0.102) yaw 25.0 [t=12.06s] plan refused: refused joint_limit at step 3 (wrist_flex): wrist_flex would..."
+            },
+            {
+              "turn": 10,
+              "llm_s": 26.849,
+              "motion_s": 27.46,
+              "snippet": "s.look()\ncube = s.detect_cube()\nif cube is not None:\n    x, y, yaw = cube\n    bowl = s.bowl_pose()\n    waypoints = [\n        (x, y, 0.10, 0.0, 4.0, 0),    # approach above cube\n        (x, y, 0.05, 0.0, 8.0, 0),    # descend to grasp height\n        (x, y, 0.05, 0.0, 9.0, 1),    # close gripper on cube\n        (x, y, 0.09, 0.0, 13.0, 1),   # modest lift to clear table\n        (bowl[0], bowl[1], 0.09, 0.0, 17.0, 1),  # transport to bowl\n        (bowl[0], bowl[1], 0.05, 0.0, 21.0, 1),  # lower into bowl\n        (bowl[0], bowl[1], 0.05, 0.0, 22.0, 0),  # release cube\n        (bowl[0], bowl[1], 0.10, 0.0, 26.0, 0),  # lift clear of bowl\n    ]\n    p = s.plan(waypoints)\n    if p.ok:\n        s.execu",
+              "result": "ok log: [t=12.06s] move stretched from 1.00 s to 1.06 s (speed limit) [t=13.52s] look: cube at (0.189, 0.100) yaw 24.2 robot time this turn: 27.5 s"
+            }
+          ]
+        }
+      },
+      {
+        "mode": "agent",
+        "backend": "sim",
+        "success": true,
+        "wall_s": 76.084,
+        "llm_s": 56.264,
+        "motion_s": 19.82,
+        "llm_calls": 8,
+        "tokens_in": 18356,
+        "tokens_out": 18942,
+        "usd": 0.022554599999999998,
+        "version": "agent-78c9f975",
+        "model_key": "nemotron_super_vl_nebius",
+        "seed": 9,
+        "placement": "seed9",
+        "refusals": [
+          "too_fast@0",
+          "too_fast@0",
+          "joint_limit@0"
+        ],
+        "recoveries": 0,
+        "error": null,
+        "notes": {
+          "turns": 8,
+          "max_turns": 10,
+          "wall_cap_s": 300.0,
+          "stopped_by": "cube in bowl",
+          "images_sent": 8,
+          "reasoning_tokens": 17653,
+          "models": {
+            "nemotron_super_vl_nebius": 8
+          },
+          "model_ids": [
+            "nvidia/Nemotron-3.5-Super-VL"
+          ],
+          "motion_source": "telemetry",
+          "notes_used": false,
+          "episode": 10,
+          "turn_log": [
+            {
+              "turn": 1,
+              "llm_s": 1.845,
+              "motion_s": 1.4,
+              "snippet": "look_ok = s.look(duration=1.0)\ncube = s.detect_cube()\nif cube is not None:\n    s.log(f\"Cube detected at x={cube[0]:.3f}, y={cube[1]:.3f}, yaw={cube[2]:.1f}\")\nelse:\n    s.log(\"Cube not detected\")\n",
+              "result": "ok log: [t=1.40s] look: cube at (0.243, 0.044) yaw 36.8 [t=1.40s] Cube detected at x=0.243, y=0.044, yaw=36.8 robot time this turn: 1.4 s"
+            },
+            {
+              "turn": 2,
+              "llm_s": 1.576,
+              "motion_s": 2.26,
+              "snippet": "refined = s.refine_cube(hover_z=0.05)\nif refined is not None:\n    s.log(f\"Refined cube at x={refined[0]:.3f}, y={refined[1]:.3f}, yaw={refined[2]:.1f}\")\nelse:\n    s.log(\"Refine failed, using raw detection\")\n",
+              "result": "ok log: [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 100 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >= 1.67 s [t=1.40s] plan refused: refused too_fast at step 0 (shoulder_lift): shoulder_lift would move at 72 deg/s (limit 60 = vmax 120 x speed scale 0.50); give the segment more time: step 0 needs >=..."
+            },
+            {
+              "turn": 3,
+              "llm_s": 7.677,
+              "motion_s": 0.6,
+              "snippet": "bowl = s.bowl_pose()\ntcp = s.tcp()\ns.log(f\"Bowl at x={bowl[0]:.3f}, y={bowl[1]:.3f}\")\ns.log(f\"Current TCP: x={tcp[0]:.3f}, y={tcp[1]:.3f}, z={tcp[2]:.3f}, yaw={tcp[3]:.1f}\")\ns.open_gripper(width=100.0, duration=0.5)\n",
+              "result": "ok log: [t=3.66s] Bowl at x=0.220, y=-0.080 [t=3.66s] Current TCP: x=0.243, y=0.044, z=0.050, yaw=-143.2 robot time this turn: 0.6 s"
+            },
+            {
+              "turn": 4,
+              "llm_s": 6.873,
+              "motion_s": 0.66,
+              "snippet": "s.close_gripper(force_pct=60.0, duration=0.5)\nheld = s.is_holding()\ns.log(f\"Grasp: holding={held}\")\nif held:\n    tcp = s.tcp()\n    p = s.plan([(tcp[0], tcp[1], 0.15, tcp[3], 2.0, 1)])\n    if p.ok:\n        s.execute(p)\n        s.log(\"Lifted cube\")\n    else:\n        s.log(f\"Lift refused: {p.reason}\")\nelse:\n    s.log(\"Grasp failed\")\n",
+              "result": "ok log: [t=4.92s] close_gripper: opening 0.9 [t=4.92s] Grasp: holding=False [t=4.92s] Grasp failed robot time this turn: 0.7 s"
+            },
+            {
+              "turn": 5,
+              "llm_s": 8.666,
+              "motion_s": 3.26,
+              "snippet": "s.open_gripper(width=100.0, duration=0.5)\np = s.plan([(0.243, 0.044, 0.02, 36.8, 2.0, 100)])\nif p.ok:\n    s.execute(p)\n    s.close_gripper(force_pct=60.0, duration=0.5)\n    held = s.is_holding()\n    s.log(f\"Grasp attempt: holding={held}\")\nelse:\n    s.log(f\"Plan refused: {p.reason}\")\n",
+              "result": "ok log: [t=8.18s] close_gripper: opening 19.0 [t=8.18s] Grasp attempt: holding=True robot time this turn: 3.3 s"
+            },
+            {
+              "turn": 6,
+              "llm_s": 9.218,
+              "motion_s": 0.0,
+              "snippet": "cur = s.tcp()\np = s.plan([\n    (cur[0], cur[1], 0.15, cur[3], 2.0, 1),\n    (0.220, -0.080, 0.15, cur[3], 4.0, 1),\n    (0.220, -0.080, 0.03, cur[3], 6.0, 1),\n    (0.220, -0.080, 0.03, cur[3], 6.7, 0),\n])\nif p.ok:\n    s.execute(p)\n    s.log(\"Lifted cube, moved to bowl, released\")\n    if s.cube_in_bowl():\n        s.go_home(duration=1.5)\nelse:\n    s.log(f\"Plan refused: {p.reason} step={p.step}\")\n",
+              "result": "ok log: [t=8.18s] plan refused: refused joint_limit at step 0 (wrist_flex): wrist_flex would need 90.5 deg, allowed [-90, 90]; change the target position or yaw [t=8.18s] Plan refused: joint_limit step=0 plan refusals this turn (reason@step): joint_limit@0 robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 7,
+              "llm_s": 3.182,
+              "motion_s": 0.0,
+              "snippet": "cur = s.tcp()\nbowl = s.bowl_pose()\ns.log(f\"Current TCP: {cur}\")\ns.log(f\"Bowl pose: {bowl}\")\n",
+              "result": "ok log: [t=8.18s] Current TCP: [0.24288452310668157, 0.043971372343448424, 0.019879419160650044, -143.19423734805622] [t=8.18s] Bowl pose: [0.22, -0.08] robot time this turn: 0.0 s"
+            },
+            {
+              "turn": 8,
+              "llm_s": 17.226,
+              "motion_s": 10.54,
+              "snippet": "cur = s.tcp()\np = s.plan([\n    (cur[0], cur[1], 0.11, 36.8, 2.0, 1),\n    (0.220, -0.080, 0.11, 36.8, 4.0, 1),\n    (0.220, -0.080, 0.03, 36.8, 5.5, 1),\n    (0.220, -0.080, 0.03, 36.8, 6.0, 0),\n    (0.220, -0.080, 0.13, 36.8, 7.5, 0),\n])\nif p.ok:\n    ok = s.execute(p)\n    s.log(f\"transport execute={ok}\")\n    if ok and s.cube_in_bowl():\n        s.go_home(duration=1.5)\nelse:\n    s.log(f\"refused {p.reason} step={p.step}\")\n    s.recover()\n",
+              "result": "ok log: [t=15.68s] transport execute=True [t=15.68s] move stretched from 1.00 s to 1.14 s (speed limit) [t=17.12s] cube_in_bowl: True robot time this turn: 10.5 s",
+              "home_s": 1.1
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "compare": {
+    "speedup": 4.281725312145289,
+    "breakeven_episodes_time": 12.0,
+    "breakeven_episodes_usd": 4.0,
+    "cost_per_1000_agent": 32.57007,
+    "cost_per_1000_caap": 0.10374720000000001,
+    "projection": [
+      {
+        "label": "same token counts at Claude Sonnet 5.5 list price (projection)",
+        "model_key": "claude_sonnet",
+        "price_in": 2.0,
+        "price_out": 10.0,
+        "usd_per_episode": 0.33804059999999997,
+        "usd_per_1000": 338.0406,
+        "projection": true
+      }
+    ]
+  },
+  "bench": null,
+  "assets": {
+    "run_dir": "results/simulation/nemotron-default-reasoning/20261202-115149-pick_place_bowl",
+    "videos": {},
+    "images": {},
+    "terminal_svg": null,
+    "events_jsonl": "results/simulation/nemotron-default-reasoning/20261202-115149-pick_place_bowl/events.jsonl"
+  },
+  "notes": [
+    "agent baseline episodes read from results/simulation/nemotron-default-reasoning/20261202-120919-agent"
+  ]
+}

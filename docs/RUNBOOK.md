@@ -37,9 +37,11 @@ motion takes longer than in the simulation: raise `watchdogs.episode_timeout_s` 
 ## 3. The loop
 
 The coder is `nemotron_super_vl_nebius:none`: Nemotron 3.5 Super VL with reasoning off. Measured on
-Token Factory today: one call takes 3 to 5 seconds, a whole simulation loop about a minute. With the
-default `low` reasoning one call took about 85 seconds (10k reasoning tokens) and a whole loop over 10
-minutes, with no better policy. Leave `:none` on; `:low` is the slow, expensive control row.
+Token Factory on 2 December: one call takes 3 to 5 seconds and a whole simulation loop under 2 minutes.
+With its default reasoning one call took up to 85 seconds and the loop 10.7 minutes. Both reached 9 of 10
+on the loop's placements. On 50 new ones the slow run's policy did somewhat better, 45 against 41, and was
+slower per episode. One run each, so treat it as a hint. At the arm you wait for every revision, which is
+why reasoning is off here. `--seeds 30` gives a stricter gate for about 20 seconds more per version.
 
 Simulation only (no arm, safe to run in a second terminal while you do other things):
 
@@ -76,9 +78,14 @@ keys typed ahead are dropped. Hold Esc or Space until the arm stops (both are ig
 ## 5. The previous approach, for the comparison (same model, same skills, same safety layer)
 
 ```text
-caap baseline agent --episodes 10 --backend sim --model nemotron_super_vl_nebius:none --speed-scale 0.5
-caap baseline agent --episodes 5 --backend real --model nemotron_super_vl_nebius:none --speed-scale 0.5   # you at the arm
+caap baseline agent --episodes 10 --backend sim --model nemotron_super_vl_nebius --wall-cap 300 --speed-scale 0.5
+caap baseline agent --episodes 5 --backend real --model nemotron_super_vl_nebius --wall-cap 300 --speed-scale 0.5   # you at the arm
 ```
+
+Use the model's **default reasoning** here, without `:none`. The live agent needs it: in simulation it
+succeeded in 6 of 10 episodes with reasoning and in 0 of 10 without. Comparing against the version with
+reasoning off would make CaaP look better than it is. `caap report` compares with the newest agent run in
+`runs/`, so start the agent you want in the table last.
 
 ## 6. The numbers and the page
 
