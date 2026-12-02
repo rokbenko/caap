@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated, Any, Optional
 
 import typer
@@ -51,6 +52,9 @@ def baseline_agent(
     budget_usd: Annotated[
         float, typer.Option("--budget-usd", help="Stop launching episodes once this much is spent.")
     ] = 5.0,
+    notes: Annotated[
+        Optional[Path], typer.Option("--notes", help="A lessons file (memory/notes.md): the 'agent with CaaP's notes' row.")
+    ] = None,
 ) -> None:
     """Live LLM agent: image and last result each turn, the model writes a few skill calls."""
     opts = get_opts(ctx)
@@ -74,6 +78,13 @@ def baseline_agent(
     except ConfigError as exc:
         _error(str(exc), hint="`caap doctor` lists the models and keys that are configured")
         raise typer.Exit(int(Exit.USAGE)) from exc
+    notes_md = ""
+    if notes is not None:
+        try:
+            notes_md = notes.read_text(encoding="utf-8")
+        except OSError as exc:
+            _error(f"cannot read --notes {notes}: {exc.strerror or exc}")
+            raise typer.Exit(int(Exit.USAGE)) from exc
 
     from caap import paths
     from caap.agent_loop import AGENT_MAX_TOKENS, StackUnavailable, run_baseline
@@ -94,7 +105,7 @@ def baseline_agent(
             episodes=episodes, max_turns=max_turns, wall_cap_s=wall_cap, bus=bus, run_dir=run_dir,
             model_key=key, model_text=cfg.describe_model(key), task_text=task.text,
             seed_start=seed_start, budget_usd=budget_usd, usd_spent=lambda: float(getattr(llm, "usd_total", 0.0)),
-            max_tokens=None if cfg.model(key).reasoning else AGENT_MAX_TOKENS,
+            max_tokens=None if cfg.model(key).reasoning else AGENT_MAX_TOKENS, notes_md=notes_md,
         )  # fmt: skip
         if result.stopped_by == "llm":
             code = int(Exit.LLM)

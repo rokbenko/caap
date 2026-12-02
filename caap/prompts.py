@@ -542,13 +542,18 @@ Reply format: first ONE short sentence saying what you will do, then the python 
 """
 
 
-def agent_system(task_text: str, max_turns: int, max_s: float) -> str:
-    return AGENT_SYSTEM.format(
+def agent_system(task_text: str, max_turns: int, max_s: float, notes_md: str = "") -> str:
+    """System prompt of the live agent. `notes_md` (optional) is the lessons file of a CaaP run: the
+    "agent with CaaP's notes" comparison row."""
+    text = AGENT_SYSTEM.format(
         task_text=task_text.rstrip("."),
         skills_docstrings="\n" + skills_docs(),
         max_turns=max_turns,
         max_s=int(max_s),
     )
+    if notes_md.strip():
+        text += "\nLESSONS FROM EARLIER RUNS (facts about this arm and setup):\n" + notes_md.strip() + "\n"
+    return text
 
 
 def agent_turn_text(

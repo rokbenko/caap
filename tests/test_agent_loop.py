@@ -657,6 +657,28 @@ def test_the_operator_path_builds_the_real_stack_with_a_watchdog_that_outlasts_t
     assert [r["backend"] for r in read_jsonl(run_dir / "episodes.jsonl")] == ["real", "real"]
 
 
+def test_notes_become_part_of_the_system_prompt_and_change_the_prompt_id(tmp_path, monkeypatch):
+    notes = tmp_path / "notes.md"
+    notes.write_text("- refine_cube hovers first; grasp at its result\n- close the gripper slowly\n", encoding="utf-8")
+    llm = ScriptedLLM([reply(block("s.look()"))], repeat_last=True)
+    monkeypatch.setattr(agent_cmds, "_make_llm", lambda cfg, run_dir, bus: llm)
+    monkeypatch.setattr(agent_cmds, "_build_stack", fake_stack_factory())
+    base = runner.invoke(app, ["--ui", "plain", "baseline", "agent", "--episodes", "1"], env=cli_env(tmp_path))
+    with_notes = runner.invoke(
+        app, ["--ui", "plain", "baseline", "agent", "--episodes", "1", "--notes", str(notes)], env=cli_env(tmp_path)
+    )
+    assert base.exit_code == with_notes.exit_code == 0
+    plain_system, noted_system = llm.calls[0]["messages"][0]["content"], next(
+        c["messages"][0]["content"] for c in llm.calls[1:] if "LESSONS FROM EARLIER RUNS" in c["messages"][0]["content"]
+    )
+    assert "LESSONS FROM EARLIER RUNS" not in plain_system
+    assert noted_system.startswith(plain_system) and "- refine_cube hovers first; grasp at its result" in noted_system
+    rows = [r for d in run_dirs(tmp_path) for r in read_jsonl(d / "episodes.jsonl")]
+    assert len({r["version"] for r in rows}) == 2, "the prompt id tells the rows apart"
+    assert sorted(r["notes"]["notes_used"] for r in rows) == [False, True]
+    assert runner.invoke(app, ["baseline", "agent", "--notes", str(tmp_path / "nope.md")], env=cli_env(tmp_path)).exit_code == 2
+
+
 def test_baseline_agent_cli_json_lines(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_cmds, "_make_llm", lambda cfg, run_dir, bus: ScriptedLLM([reply(block("s.look()"))], repeat_last=True))
     monkeypatch.setattr(agent_cmds, "_build_stack", fake_stack_factory())

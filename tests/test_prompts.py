@@ -320,6 +320,14 @@ def test_agent_system_follows_appendix_c():
         assert f"s.{name}(" in text
 
 
+def test_agent_system_can_carry_the_caap_notes():
+    plain = agent_system(TASK, 10, 150)
+    noted = agent_system(TASK, 10, 150, notes_md="  - refine_cube hovers first\n- too_fast needs more time \n")
+    assert noted.startswith(plain) and "LESSONS FROM EARLIER RUNS" in noted
+    assert noted.endswith("- refine_cube hovers first\n- too_fast needs more time\n"), "identifiers and bullets untouched"
+    assert agent_system(TASK, 10, 150, notes_md="   \n") == plain
+
+
 def test_agent_turn_text_keeps_the_history_and_the_image_note():
     history = [("s.look()", "ok: True"), ("x = s.detect_cube()\nx", "(0.2, 0.01, 10.0)")]
     text = agent_turn_text(3, 10, 41.7, 150, history, has_image=True, history_first_turn=1)

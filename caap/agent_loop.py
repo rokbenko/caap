@@ -199,6 +199,7 @@ def run_agent_episode(
     exec_timeout_s: float | None = None,
     role: str = "agent",
     max_tokens: int | None = None,
+    notes_md: str = "",
     clock: Callable[[], float] = time.monotonic,
 ) -> EpisodeRecord:
     """Run one episode of the live agent and return its EpisodeRecord(mode="agent").
@@ -207,7 +208,7 @@ def run_agent_episode(
     this episode and `backend` the RobotBackend it drives. The host is started and stopped here.
     `max_tokens` caps one reply (None: the model's default); a reply is a few lines of code, so a
     non-reasoning model should not be allowed thousands of tokens."""
-    system = agent_system(task_text, max_turns, wall_cap_s)
+    system = agent_system(task_text, max_turns, wall_cap_s, notes_md)
     prompt_id = hashlib.sha256(system.encode("utf-8")).hexdigest()[:8]
     real = getattr(backend, "name", "sim") == "real"
     totals = _Totals()
@@ -343,6 +344,7 @@ def run_agent_episode(
             "models": dict(totals.models),
             "model_ids": sorted(totals.model_ids),
             "motion_source": meter.source,
+            "notes_used": bool(notes_md.strip()),
             "episode": episode,
             "turn_log": turn_log,
         },
@@ -498,6 +500,7 @@ def run_baseline(
     max_llm_failures: int = 2,
     usd_spent: Callable[[], float] | None = None,
     max_tokens: int | None = None,
+    notes_md: str = "",
 ) -> BaselineResult:
     """Run `episodes` episodes on `stack`, one fresh Skills and host each; append every record to
     <run_dir>/episodes.jsonl. Stops early when the dollar budget is spent or the LLM fails
@@ -536,7 +539,7 @@ def run_baseline(
             max_turns=max_turns, wall_cap_s=wall_cap_s, bus=bus, episode=i + 1,
             placement=f"seed{seed}" if stack.name == "sim" else f"placement{i + 1}",
             model_key=model_key, seed=seed if stack.name == "sim" else None, task_text=task_text,
-            max_tokens=max_tokens,
+            max_tokens=max_tokens, notes_md=notes_md,
         )  # fmt: skip
         records.append(record)
         if run_dir is not None:
