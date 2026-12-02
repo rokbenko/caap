@@ -481,7 +481,7 @@ def robot_jog(
             for v in plan["violations"]:
                 out.error(v)
             return {"exit_code": int(Exit.USAGE)}
-        _confirm(out, kb, yes, f"Only {joint} will move.")
+        _confirm(out, kb, yes, f"Only {joint} will move. Then the arm returns to rest.")
         after = b.move_joints(target, min_duration_s=duration or 1.0)
         out.say(f"{joint}: {now[joint]:.1f} -> {after[joint]:.1f}")
         b._sleep(0.5)  # a moment to look at it before the arm goes back to rest

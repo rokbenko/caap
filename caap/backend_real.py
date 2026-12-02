@@ -60,6 +60,7 @@ NOMINAL_DT = 0.02
 GRIPPER_SPEED = 250.0
 """Gripper units per second at speed scale 1.0 (it is 0..100, not degrees)."""
 DEFAULT_REST_STEP_DEG = 5.0
+FOLD_DIP_M = 0.005  # the fold to rest may not take the jaws more than this below where they are and where they rest
 """Step cap of the rest move: quackd's own default (50 deg/s at its 10 Hz re-send)."""
 LOOK_TOLERANCE_DEG = 6.0
 SETTLE_S = 0.4
@@ -1142,8 +1143,24 @@ class RealBackend:
             "rows": [{"joint": j, "from": current[j], "to": tgt[j], "delta": tgt[j] - current[j]} for j in JOINTS],
             "duration_s": max(self.duration_for(current, tgt, speed_scale), 0.4),
             "speed_scale": speed_scale or self.speed_scale,
-            "violations": self.safety.limit_violations(tgt),
+            "violations": [
+                text
+                for j in JOINTS
+                if not self._may_stay(j, current[j], tgt[j])
+                for text in self.safety.limit_violations({j: tgt[j]})
+            ],
         }
+
+    def _may_stay(self, joint: str, now: float, goal: float) -> bool:
+        """The safety layer's own rule (``SafetyLayer.check``): a joint that lies outside the safe band
+        may stay there and move inward, never outward. An arm folded at its rest pose lies outside it
+        with the shoulder and the elbow, and a jog of another joint does not move those."""
+        lo, hi = self.safety.soft_limits(joint)
+        if now < lo:
+            return now - 0.5 <= goal <= hi  # 0.5: two reads of a joint at rest differ a little
+        if now > hi:
+            return lo <= goal <= now + 0.5
+        return False
 
     def move_joints(
         self,
@@ -1232,10 +1249,64 @@ class RealBackend:
         if self.safety.interrupted:
             raise self.safety.trip("Ctrl-C", "sigint")
 
+    def _lowest(self, start: Mapping[str, float], goal: Mapping[str, float], *, in_step: bool) -> float | None:
+        """The lowest height of the jaws (metres, from the kinematic model) on the way from ``start`` to
+        ``goal``. ``in_step``: our own moves, all joints arrive together. Otherwise the adapter's fold:
+        one goal for all, every joint at its own pace. None when the model cannot say."""
+        now = {j: float(start[j]) for j in JOINTS}
+        delta = {j: float(goal.get(j, now[j])) - now[j] for j in JOINTS}
+        step = max(self.cfg.rest_step_deg, 0.5)
+        count = max(1, math.ceil(max(abs(d) for d in delta.values()) / step))
+        heights: list[float] = []
+        for k in range(count + 1):
+            if in_step:
+                pose = {j: now[j] + delta[j] * k / count for j in JOINTS}
+            else:
+                pose = {j: now[j] + math.copysign(min(abs(delta[j]), k * step), delta[j]) for j in JOINTS}
+            tcp = tcp_pose(pose)
+            if tcp is None:
+                return None
+            heights.append(tcp[2])
+        return min(heights)
+
+    def _rise_before_the_fold(self) -> None:
+        """From close above the table the adapter's fold first dips: the elbow and the wrist are folded
+        while the shoulder is still down, and in the model the jaws go about 1.7 cm below the height they
+        rest at, so into the table. Then go up first, to HOME or LOOK, with the jaws left as they are.
+        From everywhere else, and from a small jog at rest above all, the fold stays what it was."""
+        goal = self.cfg.rest_pose
+        if not goal:
+            return
+        start = self.read_joints()
+        here, there = tcp_pose(start), tcp_pose({**start, **goal})
+        if here is None or there is None:
+            return
+        floor = min(here[2], there[2]) - FOLD_DIP_M
+        lowest = self._lowest(start, goal, in_step=False)
+        if lowest is None or lowest >= floor:
+            return
+        for name in ("home", "look"):
+            pose = self.poses.get(name)
+            if pose is None:
+                continue
+            up = {**pose, GRIPPER: start[GRIPPER]}
+            on_the_way, after = self._lowest(start, up, in_step=True), self._lowest(up, goal, in_step=False)
+            if on_the_way is not None and after is not None and min(on_the_way, after) >= floor:
+                self._notice("info", f"the jaws are close to the table: going up to {name.upper()} first, then to rest")
+                break
+        else:  # nothing taught that helps: fold with all joints in step, the adapter does the last degrees
+            up = {j: min(max(float(goal.get(j, start[j])), lo), hi) for j in JOINTS for lo, hi in [self.safety.soft_limits(j)]}
+            up[GRIPPER] = start[GRIPPER]
+            self._notice("info", "the jaws are close to the table: folding with all joints in step")
+        self._log("rise")
+        self.move_joints(up, speed_scale=min(self.speed_scale, 0.5))
+
     def rest(self) -> Any:
         """Drive to the recorded rest pose through the adapter, with the e-stop keys armed. Returns
         the adapter's ``RestResult`` (``how`` is arrived, already, stalled, timeout, refused or none)."""
         self._need_control()
+        self.safety.end_episode()  # going to rest is not part of an episode and its clock
+        self._rise_before_the_fold()
         self._log("rest")
         try:
             with self._rest_step():
