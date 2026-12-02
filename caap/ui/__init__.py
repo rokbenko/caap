@@ -22,7 +22,18 @@ _LAZY = {
     "JsonRenderer": ("caap.ui.renderers", "JsonRenderer"),
 }
 
-__all__ = sorted(_LAZY) + ["components", "console", "fmt", "state", "theme"]
+__all__ = [
+    "JsonRenderer",
+    "PlainRenderer",
+    "RichRenderer",
+    "components",
+    "console",
+    "fmt",
+    "make_console",
+    "make_renderer",
+    "state",
+    "theme",
+]
 
 
 def __getattr__(name: str) -> Any:

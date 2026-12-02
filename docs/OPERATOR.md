@@ -50,6 +50,24 @@ If something is off: `caap robot status` again; kill stray Python that holds the
 The arm may be stiff mid-air. Hold it with one hand, run `caap robot status`, then
 `caap robot jog --joint shoulder_pan --delta 3` (it ends by folding to rest), or cut power.
 
-## Not built yet (next milestone)
+## The floor rung: one taped spot, no vision (`caap calib fixed`)
 
-`caap robot look`, `caap calib bg`, `caap calib spots`, `caap real run`.
+The fastest road to a first pick and place. After HOME, LOOK, BOWL and CHECK are taught:
+
+1. Tape one spot on the table inside the camera's view at LOOK. Put the cube on it.
+2. `caap calib fixed`. Press `l` to go to LOOK, then jog the open jaws down and in until the cube
+   sits between them, jaw tips at the cube's height (about 1.5 cm). Enter records it. If the jaws are
+   more than 5 cm up it asks for a second Enter. It writes `fixed_cube_xy` (forward kinematics of the
+   jaw pocket) into `config/camera.yaml`; edit `fixed_cube_yaw_deg` there if you place the cube turned.
+3. `caap robot status` now says `perception: fixed spot (no vision)`: at the LOOK pose `detect_cube()`
+   returns that spot with confidence 0.5. Put the cube back on the tape before every trial.
+4. The trial runner refuses to start unless HOME, LOOK, BOWL and CHECK are taught (the simulation
+   default poses would be an arbitrary move on the real arm) and takes the bowl position from the
+   taught BOWL pose, not from the simulation default in the config.
+
+Once `calib bg` and `calib spots` exist the vision detector takes over from the fixed spot.
+
+## Not built yet (next steps)
+
+`caap robot look`, `caap calib bg`, `caap calib spots`, the camera detector, `caap hwcheck` rows in
+`caap doctor`. `caap real run` is written by the main session.

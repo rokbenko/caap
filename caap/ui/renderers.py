@@ -20,23 +20,24 @@ import sys
 import threading
 import time
 import weakref
+from collections.abc import Callable
 from pathlib import Path
-from typing import IO, Any, Callable
+from typing import IO, Any
 
 from rich.console import Console, Group, RenderableType
 from rich.live import Live
 from rich.text import Text
 
-from caap.events import Event, RunFinished, RunStarted
+from caap.events import Event, RunFinished
 from caap.ui import components as c
 from caap.ui import fmt, theme
 from caap.ui.console import live_ok, make_console, recorder, save_recording
 from caap.ui.state import RunState, VersionView
 
-_ACTIVE: "weakref.ReferenceType[RichRenderer] | None" = None
+_ACTIVE: weakref.ReferenceType[RichRenderer] | None = None
 
 
-def active_renderer() -> "RichRenderer | None":
+def active_renderer() -> RichRenderer | None:
     """The running Rich renderer, if any (so a key prompt can pause the Live view)."""
     return _ACTIVE() if _ACTIVE is not None else None
 
@@ -84,13 +85,24 @@ class RichRenderer:
         if self._closed:
             return
         with self._io:
-            blocks = self._apply(event)
-            for block in blocks:
-                self._print(block)
+            try:
+                blocks = self._apply(event)
+                for block in blocks:
+                    self._print(block)
+            except Exception as exc:  # a renderer must never lose an event or kill the run
+                self._fallback(event, exc)
             if event.kind == "RunFinished":
                 self._finish()
             elif self.use_live and not self._paused and self._live is None and self.state.run is not None:
                 self._start_live()
+
+    def _fallback(self, event: Event, exc: Exception) -> None:
+        """Show the event as a plain line when the pretty version could not be built."""
+        try:
+            line = plain_line(event, timestamps=False)
+            self.console.print(Text(f" ! {line}  [{type(exc).__name__}]", style=theme.S_WARN), markup=False)
+        except Exception:  # pragma: no cover - last resort: stay silent
+            pass
 
     # ------------------------------------------------------------------ state -> blocks
     def _apply(self, ev: Event) -> list[RenderableType]:
@@ -210,11 +222,15 @@ class RichRenderer:
 
         diff_view = st.versions.get(self._diff_version) if self._diff_version else None
         if diff_view is not None and diff_view.diff:
-            room = max(5, min(theme.DIFF_LINES, self.console.height - 20))
-            prev = diff_view.version - 1
-            arrow = theme.g().to
-            parts.append(c.diff_panel(diff_view.diff, room, title=f"v{prev} {arrow} v{diff_view.version}"))
-            parts.append(Text(""))
+            # the diff gets whatever height is left: a short terminal must never push the
+            # in-flight version off the bottom (Live would crop it)
+            reserve = 8 + (4 if st.prompt is not None else 0) + (2 if st.speed else 0)
+            room = min(theme.DIFF_LINES, self.console.height - self._height_of(parts) - reserve)
+            if room >= 3:
+                prev = diff_view.version - 1
+                arrow = theme.g().to
+                parts.append(c.diff_panel(diff_view.diff, room, title=f"v{prev} {arrow} v{diff_view.version}"))
+                parts.append(Text(""))
 
         if st.prompt is not None and st.prompt is not self._prompt_shown:
             title = self._prompt_title()
@@ -231,7 +247,8 @@ class RichRenderer:
 
         phase = ""
         if st.phase_name:
-            phase = f"phase {st.phase_index}/{st.phase_total} {st.phase_name}"
+            title = theme.PHASES.get(st.phase_name, (st.phase_name, ""))[0].lower()
+            phase = f"phase {st.phase_index}/{st.phase_total} {title}"
         parts.append(
             c.status_line(
                 st.elapsed(now),
@@ -254,6 +271,13 @@ class RichRenderer:
         above the Live region."""
         with self._io:
             self._print(renderable)
+
+    def _height_of(self, parts: list[RenderableType]) -> int:
+        """Rows these blocks take at the current width."""
+        if not parts:
+            return 0
+        options = self.console.options.update(width=min(self.console.width, theme.WIDTH))
+        return len(self.console.render_lines(Group(*parts), options, pad=False))
 
     def _prompt_title(self) -> str:
         st = self.state
@@ -280,7 +304,7 @@ class RichRenderer:
         if self.console.record:  # Live repaints must not pile up in the console's recording
             self.console.record = False
         redirect = self.console.file in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__)
-        self._live = Live(
+        live = Live(
             get_renderable=self._build_live,
             console=self.console,
             refresh_per_second=theme.REFRESH_HZ,
@@ -288,7 +312,13 @@ class RichRenderer:
             redirect_stdout=redirect,
             redirect_stderr=redirect,
         )
-        self._live.start()
+        try:
+            live.start()
+        except Exception:  # a terminal that cannot do Live: keep the transcript, lose the animation
+            self.use_live = False
+            self._restore_recording()
+            return
+        self._live = live
 
     def _stop_live(self) -> None:
         live, self._live = self._live, None
@@ -356,12 +386,23 @@ class RichRenderer:
             self.console.record = True
 
     def close(self) -> None:
-        """Stop the Live view; safe to call twice and after `RunFinished`."""
+        """Stop the Live view; safe to call twice and after `RunFinished`. A run that ends without
+        a `RunFinished` (Ctrl-C, a crash) keeps what was in flight: it is committed to the
+        scrollback instead of vanishing with the Live region, and the recording is saved."""
         if self._closed:
             return
         with self._io:
             self._closed = True
             self._stop_live()
+            unfinished = self.state.run is not None and self.state.finished is None
+            if unfinished:
+                try:
+                    for block in self._flush_phase():
+                        self._print(block)
+                    if self.save:
+                        self.save_recording()
+                except Exception:  # pragma: no cover - closing must never raise
+                    pass
             self._restore_recording()
 
 
@@ -500,8 +541,11 @@ class PlainRenderer:
         self.state = RunState()
 
     def __call__(self, event: Event) -> None:
-        self.state.feed(event)
-        line = plain_line(event, timestamps=self._timestamps)
+        try:
+            self.state.feed(event)
+            line = plain_line(event, timestamps=self._timestamps)
+        except Exception:  # keep the line, lose the prettiness
+            line = _ascii(f"{event.kind}: {event.to_dict()}")
         with self._lock:
             print(line, file=self._stream, flush=True)
 

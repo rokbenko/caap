@@ -26,8 +26,14 @@ class ScriptedKeys:
 
     interactive = True
 
-    def __init__(self, script):
+    def __init__(self, script, lines=()):
         self.script = list(script)
+        self.lines = list(lines)
+
+    def read_line(self, prompt=""):
+        if not self.lines:
+            raise EOFError("no typed line scripted")
+        return self.lines.pop(0)
 
     def read(self, timeout=None):
         if not self.script:
@@ -74,7 +80,9 @@ def arm(monkeypatch, cfg):
         return backend
 
     monkeypatch.setattr(robot_cmds, "_make_backend", factory)
-    holder.script = lambda keys: monkeypatch.setattr(robot_cmds, "_keyboard", lambda: ScriptedKeys(keys))
+    holder.script = lambda keys, lines=(): monkeypatch.setattr(
+        robot_cmds, "_keyboard", lambda: ScriptedKeys(keys, lines)
+    )
     holder.cfg = cfg
     holder.script([])
     yield holder
@@ -336,7 +344,7 @@ def test_freedrive_is_gone_and_points_at_teach(arm):
 
 
 def test_later_commands_still_say_they_are_not_built(arm):
-    for argv in (["robot", "look"], ["calib", "bg"], ["calib", "spots"]):
+    for argv in (["calib", "bg"], ["calib", "spots"]):
         assert invoke(arm, *argv).exit_code == 2, argv
     assert not arm.backends
 

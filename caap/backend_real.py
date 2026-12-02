@@ -203,26 +203,105 @@ def load_poses(config_dir: Path | None = None) -> dict[str, Arm | None]:
     return {name: _arm_from(data.get(name)) for name in POSE_NAMES}
 
 
+_KEY_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*:(.*)$")
+_TRAILING_COMMENT = re.compile(r"\s+#.*$")
+
+
+def _inline(value: Any) -> str:
+    """One YAML flow scalar, list or mapping on a single line."""
+    text = yaml.safe_dump(value, default_flow_style=True, width=10**6, sort_keys=False)
+    return text.splitlines()[0].strip()
+
+
+def patch_yaml_text(text: str, key: str, value: Any, *, block: bool = False) -> str:
+    """Replace (or append) one top-level key and leave every other line, comment and blank as it was.
+
+    The key line's trailing comment is kept. ``block=True`` writes a mapping as an indented block (the
+    layout caap.config.save_pose uses for poses); anything else is written on one line."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    while lines and lines[-1] == "":
+        lines.pop()
+    if block and isinstance(value, Mapping):
+        new = [f"{key}:"] + [f"  {k}: {_inline(v)}" for k, v in value.items()]
+    else:
+        new = [f"{key}: {_inline(value)}"]
+    start = next((i for i, line in enumerate(lines) if (m := _KEY_LINE.match(line)) and m.group(1) == key), None)
+    if start is None:
+        lines.extend(new)
+    else:
+        found = _KEY_LINE.match(lines[start])
+        comment_match = _TRAILING_COMMENT.search(found.group(2)) if found else None
+        new[0] += comment_match.group(0) if comment_match else ""
+        end = start + 1
+        while end < len(lines) and (lines[end][:1] in (" ", "\t") or lines[end].startswith("- ")):
+            end += 1  # the old value's continuation lines go with it
+        lines[start:end] = new
+    return "\n".join(lines) + "\n"
+
+
+def save_yaml_keys(path: Path, updates: Mapping[str, Any], *, block: bool = False) -> Path:
+    """Patch several top-level keys of a YAML file (created if missing), atomically, comments kept."""
+    path = Path(path)
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    for key, value in updates.items():
+        text = patch_yaml_text(text, key, value, block=block)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+    return path
+
+
 def save_pose(name: str, joints: Mapping[str, float], config_dir: Path | None = None) -> Path:
-    """Write one pose into config/poses.yaml as a list in JOINTS order, keeping every comment."""
+    """Write one pose into config/poses.yaml as a named block (the layout caap.config.save_pose
+    writes), keeping every comment. Values are rounded to 0.001."""
     if name not in POSE_NAMES:
         raise ValueError(f"pose name must be one of {POSE_NAMES}, got {name!r}")
     path = (Path(config_dir) if config_dir else paths.config_dir()) / "poses.yaml"
-    values = ", ".join(f"{float(joints[j]):.1f}" for j in JOINTS)
-    new_value = f"[{values}]"
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    pattern = re.compile(rf"^({re.escape(name)}:\s*)(\[[^\]]*\]|[^#\s][^#]*?)?(\s*(#.*)?)$")
-    for i, line in enumerate(lines):
-        m = pattern.match(line)
-        if m:
-            tail = m.group(3) or ""
-            lines[i] = f"{name}: {new_value}" + (("    " + tail.strip()) if tail.strip() else "")
-            break
-    else:
-        lines.append(f"{name}: {new_value}")
+    pose = {j: round(float(joints[j]), 3) for j in JOINTS}
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    patched = patch_yaml_text(text, name, pose, block=True)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(patched, encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
     return path
+
+
+def missing_poses(poses: Mapping[str, Arm | None], names: tuple[str, ...] = POSE_NAMES) -> list[str]:
+    return [n for n in names if poses.get(n) is None]
+
+
+def require_taught_poses(
+    names: tuple[str, ...] = POSE_NAMES,
+    *,
+    poses: Mapping[str, Arm | None] | None = None,
+    config_dir: Path | None = None,
+) -> dict[str, Arm]:
+    """Every pose in ``names`` must be taught, or this raises HardwareError (exit 2) naming the exact
+    commands. S2's Skills falls back to SIMULATION default poses for a null entry, which on the real
+    arm would be an arbitrary move, so the trial runner calls this before every real trial."""
+    have = dict(poses) if poses is not None else load_poses(config_dir)
+    missing = missing_poses(have, names)
+    if missing:
+        commands = "\n".join(f"  caap robot teach --name {n}" for n in missing)
+        raise HardwareError(
+            f"pose(s) not taught yet: {', '.join(missing)}. Teach them first:\n{commands}",
+            int(Exit.USAGE),
+        )
+    return {n: have[n] for n in names}  # type: ignore[misc]
+
+
+def tcp_pose(joints: Mapping[str, float]) -> tuple[float, float, float, float] | None:
+    """(x, y, z, yaw_deg) of the gripper tip from joint degrees through caap.kinematics.fk, or None
+    when the kinematics cannot be imported (the callers then ask for a typed, ruler-measured xy)."""
+    try:
+        from caap.kinematics import fk
+
+        x, y, z, yaw = fk(dict(joints))
+        return float(x), float(y), float(z), float(yaw)
+    except Exception:
+        return None
 
 
 # --------------------------------------------------------------------------------------- loop thread
@@ -319,6 +398,7 @@ class RealBackend:
         sleep: Callable[[float], None] = time.sleep,
         adapter_clock: Any = None,
         connect_pause_s: float | None = None,
+        camera_objects: Mapping[str, Any] | None = None,
     ) -> None:
         self.cfg = config or RealConfig.load(config_dir, port=port, robot_id=robot_id)
         self._publish = publish
@@ -327,6 +407,9 @@ class RealBackend:
         self._adapter = adapter
         self._robot = robot
         self._adapter_clock = adapter_clock
+        self._camera_objects = dict(camera_objects or {})
+        self.camera_error: str | None = None
+        """Why the last ``capture()`` gave no frame (None while frames arrive)."""
         self._connect_pause_s = connect_pause_s
         self._install_sigint = install_sigint
         sc = SafetyConfig.from_mapping(self.cfg.so101)
@@ -416,6 +499,8 @@ class RealBackend:
         kwargs: dict[str, Any] = {}
         if camera:
             kwargs["cameras"] = (parse_camera_url(self.cfg.camera_url),)
+            if self._camera_objects:  # tests inject fake cameras by name
+                kwargs["camera_objects"] = self._camera_objects
         if self._adapter_clock is not None:
             kwargs["clock"] = self._adapter_clock
         return LeRobotReal(
@@ -499,6 +584,33 @@ class RealBackend:
 
         adapter.joint_range_deg = joint_ranges(dict(robot.calibration), adapter._arm_type().encoder_ticks)
         self.safety.set_travel(adapter.joint_range_deg)
+        self.measure_read_timing()
+
+    def measure_read_timing(self, cycles: int = 20) -> dict[str, Any]:
+        """READ-ONLY timing of the bus: ``cycles`` position reads. One control tick is a send (which
+        reads the present position for LeRobot's step cap, then writes the goal) plus a read, so it
+        is estimated as two reads and about a millisecond of write. ``measure`` of the real tick, with
+        hold sends, happens at the start of every control command (``tick_stats["measured"]``)."""
+        times: list[float] = []
+        for _ in range(cycles):
+            t0 = time.perf_counter()
+            self._run(self._co_read())
+            times.append(time.perf_counter() - t0)
+        times.sort()
+        p50 = times[len(times) // 2]
+        p90 = times[min(len(times) - 1, math.ceil(0.9 * len(times)) - 1)]
+        tick = 2.0 * p90 + 0.001
+        dt = max(NOMINAL_DT, math.ceil(tick * 1.15 / 0.005) * 0.005)
+        self.tick_stats = {
+            "measured": False,
+            "read_p50_ms": round(p50 * 1000, 2),
+            "read_p90_ms": round(p90 * 1000, 2),
+            "estimated_tick_ms": round(tick * 1000, 1),
+            "dt_s": round(dt, 4),
+            "samples": cycles,
+            "nominal_hz_reached": dt <= NOMINAL_DT + 1e-9,
+        }
+        return dict(self.tick_stats)
 
     def _abort_connect(self) -> None:
         try:
@@ -540,9 +652,11 @@ class RealBackend:
         self.safety.dt = self.dt
         self._read_est = sorted(reads)[len(reads) // 2]
         self.tick_stats = {
+            "measured": True,
             "dt_s": round(self.dt, 4),
             "send_plus_read_p50_ms": round(p50 * 1000, 1),
             "send_plus_read_p90_ms": round(p90 * 1000, 1),
+            "read_p50_ms": round(sorted(reads)[len(reads) // 2] * 1000, 2),
             "samples": cycles,
             "nominal_hz_reached": self.dt <= NOMINAL_DT + 1e-9,
         }
@@ -551,7 +665,14 @@ class RealBackend:
             self._notice(
                 "warn",
                 f"the bus needs {p90 * 1000:.0f} ms per tick: control runs at {1 / self.dt:.0f} Hz "
-                f"(dt = {self.dt * 1000:.0f} ms), not 50 Hz. Motions take longer than planned.",
+                f"(dt = {self.dt * 1000:.0f} ms), not 50 Hz. Every motion takes about "
+                f"{self.dt / NOMINAL_DT:.1f}x as long as the simulation assumes (dt = 0.02 s).",
+            )
+        else:
+            self._notice(
+                "info",
+                f"control tick measured: send + read p50 {p50 * 1000:.1f} ms, p90 {p90 * 1000:.1f} ms "
+                f"-> dt = {self.dt * 1000:.0f} ms (50 Hz reachable).",
             )
 
     # ---- the adapter's coroutines ---------------------------------------------------------------
@@ -648,19 +769,117 @@ class RealBackend:
             except BaseException as exc:  # a stop that cannot reach the arm is said, never hidden
                 self._notice("error", f"the hold after the stop did not reach the arm: {_one_line(exc)}")
 
+    async def _co_frame(self, max_age_ms: int) -> np.ndarray:
+        """The camera's newest frame if it is younger than ``max_age_ms``. LeRobot's camera keeps a
+        reader thread and stamps every frame, so this is a peek, not a capture; it touches no bus."""
+        adapter = self._adapter
+        camera = adapter._cameras.get(adapter._primary_name())
+        if camera is None:
+            raise RuntimeError("no camera is open")
+
+        def peek() -> Any:
+            try:
+                return camera.read_latest(max_age_ms=max_age_ms)
+            except TypeError:  # a camera object whose read_latest takes no age
+                return camera.read_latest()
+
+        return np.asarray(await asyncio.get_running_loop().run_in_executor(None, peek))
+
     def capture(self) -> np.ndarray | None:
-        """Newest RGB frame (uint8 HxWx3) from the arm-mounted camera, or None."""
+        """Newest RGB frame (uint8 HxWx3) from the arm-mounted camera, or None when there is no
+        camera or the newest frame is older than ``camera.stale_after_s`` (0.15 s): a stale frame
+        sets the safety layer's pause flag and ``camera_error`` says why."""
         if not self._connected or not self._camera or self._readonly:
             return None
+        max_age_ms = max(int(self.safety.config.stale_after_s * 1000), 1)
         try:
-            image = self._run(self._adapter.get_frame(), timeout=5.0)
-        except Exception:
+            frame = self._run(self._co_frame(max_age_ms), timeout=5.0)
+        except Exception as exc:
+            self.camera_error = _one_line(exc)
+            self.safety.note_camera(None)
             return None
-        return None if image is None else np.asarray(image)
+        self.camera_error = None
+        self.safety.note_camera(0.0)
+        return frame
+
+    def capture_fresh(self, settle_s: float = 0.0, timeout_s: float = 2.0) -> np.ndarray | None:
+        """A frame taken after the arm settled: wait ``settle_s``, then retry until a fresh frame
+        arrives or ``timeout_s`` runs out. None means the camera gave nothing fresh (see
+        ``camera_error``)."""
+        if settle_s > 0:
+            self._sleep(settle_s)
+        deadline = self._clock() + timeout_s
+        while True:
+            frame = self.capture()
+            if frame is not None or self._clock() >= deadline or not self._camera:
+                return frame
+            self._sleep(0.05)
+
+    # ---- perception ------------------------------------------------------------------------------
+    def reload_calibration(self) -> None:
+        """Re-read config/camera.yaml and poses.yaml (after a calibration or a teach in this process)."""
+        self.cfg.camera = _read_yaml(self.cfg.config_dir / "camera.yaml")
+        self.poses = load_poses(self.cfg.config_dir)
+
+    def fixed_spot(self) -> Detection | None:
+        """The taught cube spot (``caap calib fixed``) as a Detection with conf 0.5, or None."""
+        cam = self.cfg.camera
+        xy = cam.get("fixed_cube_xy")
+        try:
+            x, y = float(xy[0]), float(xy[1])
+        except (TypeError, ValueError, IndexError):
+            return None
+        yaw = float(cam.get("fixed_cube_yaw_deg") or 0.0)
+        return Detection(x=x, y=y, yaw_deg=yaw, conf=0.5)
+
+    def perception_mode(self) -> str:
+        """``vision`` once the affine pixel -> xy map exists (``calib spots``), else ``fixed`` when a
+        spot was taught (``calib fixed``), else ``none``."""
+        cam = self.cfg.camera
+        if cam.get("affine") is not None or cam.get("homography") is not None:
+            return "vision"
+        return "fixed" if self.fixed_spot() is not None else "none"
+
+    def perception_text(self) -> str:
+        """What ``status()["perception"]`` says, so nobody is surprised by what detects the cube."""
+        mode = self.perception_mode()
+        if mode == "fixed":
+            return "fixed spot (no vision)"
+        if mode == "vision":
+            residual = (self.cfg.camera.get("calibration") or {}).get("residual_mm")
+            return "vision" + (f" (affine, residual {float(residual):.1f} mm)" if residual is not None else "")
+        return "none (run caap calib fixed, or caap calib bg and caap calib spots)"
+
+    def require_taught_poses(self, names: tuple[str, ...] = POSE_NAMES) -> dict[str, Arm]:
+        """Re-read poses.yaml and raise HardwareError (exit 2) naming the exact `caap robot teach`
+        commands when any of ``names`` is missing. Call it before every real trial."""
+        self.poses = load_poses(self.cfg.config_dir)
+        return require_taught_poses(names, poses=self.poses)
+
+    def taught_bowl_xy(self) -> tuple[float, float]:
+        """(x, y) in metres of the taught BOWL pose: forward kinematics of the gripper above the bowl.
+        The runner passes it to Skills as scene.bowl_xy (the config value is a simulation default)."""
+        self.poses = load_poses(self.cfg.config_dir)
+        pose = self.poses.get("bowl")
+        if pose is None:
+            raise HardwareError("the BOWL pose is not taught yet: run `caap robot teach --name bowl`", int(Exit.USAGE))
+        tcp = tcp_pose(pose)
+        if tcp is None:
+            raise HardwareError("caap.kinematics is not available: cannot compute the bowl position", int(Exit.USAGE))
+        return round(tcp[0], 4), round(tcp[1], 4)
 
     def detect_cube(self) -> Detection | None:
-        """Cube pose in the base frame. Valid only at the LOOK pose. Perception is built later."""
-        return None
+        """Cube pose in the base frame (metres). Valid only while the arm is at the taught LOOK pose
+        (within 6 degrees), else None. With no vision calibration it returns the taught fixed spot."""
+        if not self._connected or not self.at_pose("look"):
+            return None
+        mode = self.perception_mode()
+        if mode == "fixed":
+            det = self.fixed_spot()
+        else:
+            det = None  # the vision detector is wired in the next step
+        self._last_detection = det
+        return det
 
     def refine_cube(self, hover_z: float = 0.05) -> Detection | None:
         """Closed-loop refine is cut: this returns the open-loop estimate from the last detection."""
@@ -700,6 +919,7 @@ class RealBackend:
         out: dict[str, Any] = {
             "ok": True,
             "errors": errors,
+            "perception": self.perception_text(),
             "track_err_deg": round(self.safety.max_track_err_deg, 2),
             "dt_s": round(self.dt, 4),
             "tick": dict(self.tick_stats),

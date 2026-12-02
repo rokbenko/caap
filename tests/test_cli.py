@@ -13,11 +13,10 @@ COMMANDS = [
     "run",
     "real",
     "baseline",
-    "bench",
     "report",
-    "site",
     "ui",
 ]
+CUT = ["bench", "site"]  # cut by the owner: nothing may advertise them
 
 
 def test_help_lists_every_command():
@@ -25,6 +24,13 @@ def test_help_lists_every_command():
     assert result.exit_code == 0
     for name in COMMANDS:
         assert name in result.output, f"`caap --help` is missing {name}"
+
+
+def test_cut_commands_are_gone():
+    result = runner.invoke(app, ["--help"])
+    words = set(result.output.replace("│", " ").split())
+    for name in CUT:
+        assert name not in words, f"`caap {name}` was cut and must not appear in --help"
 
 
 def test_version():

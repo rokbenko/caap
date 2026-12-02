@@ -11,10 +11,10 @@ from rich.console import Console
 
 from caap.events import (
     AgentTurn,
-    EventBus,
     BenchProgress,
     CodeProposed,
     EpisodeDone,
+    EventBus,
     LLMCall,
     Notice,
     OperatorPrompt,
@@ -256,7 +256,7 @@ def test_compare_table_handles_missing_data():
 def test_bench_table_from_the_fixture():
     report = ReportData.load(FIXTURE)
     out = render(c.bench_table(report))
-    for text in ("Nemotron-3.5-Super-VL", "open", "closed", "3/3", "no model (scripted seed)", "8/10"):
+    for text in ("Nemotron 3.5 Super VL", "Claude Sonnet 5.5", "open", "closed", "3/3", "no model (scripted seed)", "8/10"):
         assert text in out, text
     assert max(len(line) for line in out.splitlines()) <= WIDTH
 
@@ -660,3 +660,71 @@ def test_help_panels_are_ordered_and_styling_is_idempotent():
     positions = [out.index(panel) for panel in ("Setup", "Robot", "Simulation", "Policy loop", "Results")]
     assert positions == sorted(positions), "panels must read Setup, Robot, Simulation, Policy loop, Results"
     assert "doctor" in out and "ui" in out
+
+
+def test_renderer_survives_odd_totals_and_failed_runs():
+    console = rich_console()
+    renderer = RichRenderer(console, live=False, save=False)
+    renderer(run_started())
+    renderer(RunFinished(ok=True, policy_path="runs/x/policy_v1.py", totals={"usd": {"not": "a number"}, "tokens_in": "lots"}))
+    out = console.export_text()
+    assert "run finished" in out.lower() or "DONE" in out  # the pretty panel or the plain fallback line
+
+    console = rich_console()
+    renderer = RichRenderer(console, live=False, save=False)
+    for event in version_events()[:12]:
+        renderer(event)
+    renderer(RunFinished(ok=False, message="**Stopped** after 8 iterations: sim stayed at `6/10`."))
+    out = console.export_text()
+    assert "FAILED" in out and "Stopped after 8 iterations" in out and "caap report" in out
+    assert "v1  ✔ written" in out  # the version in flight is flushed, not lost
+
+
+def test_ascii_console_keeps_the_whole_transcript_ascii():
+    theme.use_ascii(True)
+    console = Console(file=io.StringIO(), width=WIDTH, record=True, force_terminal=False, legacy_windows=False)
+    renderer = RichRenderer(console, live=False, save=False)
+    for event in all_events():
+        renderer(event)
+    out = console.export_text()
+    assert out.isascii() and "== 1 | CORRECTNESS (simulation)" in out and "DONE" in out
+
+
+def test_close_without_run_finished_keeps_the_version_in_flight(tmp_path):
+    console = rich_console()
+    renderer = RichRenderer(console, live=False)
+    renderer(RunStarted(task="pick_place_bowl", run_dir=str(tmp_path)))
+    for event in version_events()[:8]:  # v1 is in the middle of its simulation
+        renderer(event)
+    assert "v1" not in console.export_text()  # still in flight: nothing committed yet
+    renderer.close()  # Ctrl-C: no RunFinished arrives
+    out = console.export_text()
+    assert "v1  ✔ written" in out and "static check" in out
+    assert (tmp_path / "terminal.svg").exists()
+    renderer.close()  # idempotent
+
+
+def test_a_terminal_that_cannot_do_live_degrades_to_the_transcript(monkeypatch):
+    from rich.live import Live
+
+    def boom(self):
+        raise OSError("no cursor control here")
+
+    monkeypatch.setattr(Live, "start", boom)
+    console = rich_console(terminal=True)
+    renderer = RichRenderer(console, live=True, save=False)
+    for event in all_events():
+        renderer(event)
+    assert renderer._live is None and renderer.use_live is False
+    assert "DONE" in console.file.getvalue()
+
+
+def test_lazy_exports_of_the_ui_package():
+    import caap.ui as ui
+
+    assert ui.make_console is make_console and ui.make_renderer is make_renderer
+    assert ui.RichRenderer is RichRenderer and ui.PlainRenderer is PlainRenderer and ui.JsonRenderer is JsonRenderer
+    assert ui.theme is theme and ui.help.apply and ui.keys.read_key
+    with pytest.raises(AttributeError):
+        ui.nothing_here  # noqa: B018
+

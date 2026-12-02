@@ -38,6 +38,7 @@ from caap.events import (
 )
 from caap.loop_types import (
     BudgetInfo,
+    OperatorQuit,
     RealRunner,
     RunResult,
     SeedOutcome,
@@ -223,6 +224,9 @@ class _Loop:
         except _Stop as stop:
             self.stopped_by = stop.reason
             self._notice("warn", f"stopped: {stop.reason}")
+        except OperatorQuit:
+            self.stopped_by = "operator"
+            self._notice("warn", "the operator ended the run")
         except SafetyStop as exc:
             self.stopped_by = "estop"
             self._notice("error", f"safety stop: {exc}")
@@ -242,7 +246,7 @@ class _Loop:
                 self.first_time_s = ver.time_s
                 return True
             fb = self.prompts.sim_feedback(
-                ver.n, ver.suite, self._budget(it), best_s=self._best_time(), floor_s=self.opt.floor_s
+                ver.n, ver.suite, self._budget(it), best_s=self._best_time(), floor_s=self._floor()
             )
             self._remember(ver, fb)
         return False
@@ -264,7 +268,7 @@ class _Loop:
                 return True
             self._check_stop()
             fb = self.prompts.sim_feedback(
-                ver.n, ver.suite, self._budget(it), best_s=self._best_time(), floor_s=self.opt.floor_s
+                ver.n, ver.suite, self._budget(it), best_s=self._best_time(), floor_s=self._floor()
             )
             params = read_params(src)
             if hasattr(self.prompts, "params_only_prompt"):
@@ -326,7 +330,7 @@ class _Loop:
                 self._budget(idx),
                 sim=ver.suite,
                 best_s=self._best_time(),
-                floor_s=self.opt.floor_s,
+                floor_s=self._floor(),
             )
             self._remember(ver, fb)
             images = [img for img in (trial.before_png, trial.after_png) if img]
@@ -371,7 +375,7 @@ class _Loop:
                 self.best = ver
                 return True
             fb = self.prompts.sim_feedback(
-                ver.n, ver.suite, self._budget(iteration), best_s=self._best_time(), floor_s=self.opt.floor_s
+                ver.n, ver.suite, self._budget(iteration), best_s=self._best_time(), floor_s=self._floor()
             )
             self._remember(ver, fb)
         return False
@@ -391,7 +395,7 @@ class _Loop:
             if feedback_pending:
                 fb = self.prompts.speed_feedback(
                     best_time,
-                    self.opt.floor_s,
+                    self._floor(),
                     base.success,
                     self.opt.seeds,
                     base.real_ok,
@@ -545,7 +549,7 @@ class _Loop:
             task_text=self.opt.task_text,
             phase=phase,
             best_s=self._best_time(),
-            floor_s=self.opt.floor_s,
+            floor_s=self._floor(),
             notes_md=notes_mod.load_notes(self.deps.notes_path) if self.opt.use_notes else "",
             **extra,
         )
@@ -610,6 +614,13 @@ class _Loop:
     def _best_partial(self) -> Version | None:
         scored = [v for v in self.versions.values() if v.suite is not None]
         return max(scored, key=lambda v: v.success, default=None)
+
+    def _floor(self) -> float | None:
+        """Physical floor at vmax: the option if given, else what the sim runner measured last."""
+        if self.opt.floor_s is not None:
+            return self.opt.floor_s
+        value = getattr(self.deps.sim, "last_floor_s", None)
+        return float(value) if isinstance(value, (int, float)) and value > 0 else None
 
     def _best_time(self) -> float | None:
         return self.best.time_s if self.best else None

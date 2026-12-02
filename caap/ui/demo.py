@@ -9,8 +9,9 @@ Nothing here touches hardware, the network or the orchestrator.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from rich.console import Console
 from rich.text import Text
@@ -117,7 +118,7 @@ def play_run(
     flush: Callable[[], None] | None = None,
 ) -> None:
     """Publish the scripted run. `scale` multiplies every delay (0 = as fast as possible)."""
-    w = lambda s: _wait(s, scale)  # noqa: E731
+    w = lambda s: _wait(s, scale)
 
     def llm(version: int, seconds: float, tokens_in: int, tokens_out: int, usd: float) -> None:
         publish(LLMCall(role="coder", model=MODEL, status="started"))

@@ -80,6 +80,10 @@ class BudgetInfo:
     usd_budget: float | None = None
 
 
+class OperatorQuit(Exception):
+    """The operator pressed q at a prompt: end the run cleanly (not a failure, not a safety stop)."""
+
+
 class SimRunner(Protocol):
     def run_suite(self, policy_src: str, *, seeds: int, version: int) -> SuiteSummary: ...
 
