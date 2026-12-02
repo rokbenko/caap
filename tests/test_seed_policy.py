@@ -139,3 +139,14 @@ def test_cli_exits_one_when_the_policy_fails_and_two_for_a_missing_file(tmp_path
         "PARAMS = {}\n\ndef run(s):\n    while True:\n        pass\n", encoding="utf-8"
     )
     assert invoke(tmp_path, monkeypatch, str(static)).exit_code == 1
+
+
+def test_record_episode_returns_frames_at_the_requested_rate():
+    from caap.sim_runner import record_episode
+
+    result, record, frames = record_episode(SEED, 1, fps=5.0, host=InProcessHost())
+    assert record.success and result.returned == "done"
+    if frames:  # no GL context means no frames, never an error
+        expected = record.wall_s * 5.0
+        assert 0.8 * expected <= len(frames) <= 1.2 * expected + 2
+        assert frames[0].shape == (480, 640, 3)

@@ -435,3 +435,52 @@ def run_suite(
 ) -> SuiteSummary:
     """Convenience: SimSuiteRunner(**kwargs).run_suite(policy_src, seeds=seeds, version=version)."""
     return SimSuiteRunner(**kwargs).run_suite(policy_src, seeds=seeds, version=version)
+
+
+def record_episode(
+    policy_src: str,
+    seed: int,
+    *,
+    fps: float = 10.0,
+    camera: str = "overview",
+    host: Any = None,
+    timeout_s: float = 40.0,
+    config: Mapping[str, Any] | None = None,
+    poses: Mapping[str, Any] | None = None,
+    speed_scale: float | None = None,
+) -> tuple[HostResult, EpisodeRecord, list[Any]]:
+    """Run one episode on a fresh SimBackend and return its frames (HxWx3 uint8 arrays at `fps`
+    of robot time) next to the usual (HostResult, EpisodeRecord). The list is empty when rendering
+    is unavailable. For the site, the playground and demo clips; encode the frames yourself."""
+    from caap.backend_sim import SimBackend
+
+    cfg = config if config is not None else load_config()
+    pose_cfg = poses if poses is not None else _sim_poses(cfg)
+    backend = SimBackend(cfg, pose_cfg)
+    frames: list[Any] = []
+    every = max(1, round(1.0 / (fps * backend.dt)))
+    ticks = {"n": 0}
+
+    def grab(b: Any) -> None:
+        ticks["n"] += 1
+        if ticks["n"] % every == 1 % every:
+            frame = b.render_camera(camera)
+            if frame is not None:
+                frames.append(frame)
+
+    try:
+        backend.on_tick = grab
+        result, record = run_episode(
+            policy_src,
+            backend,
+            seed,
+            host=host,
+            timeout_s=timeout_s,
+            config=cfg,
+            poses=pose_cfg,
+            version=None,
+            speed_scale=speed_scale,
+        )
+    finally:
+        backend.close()
+    return result, record, frames

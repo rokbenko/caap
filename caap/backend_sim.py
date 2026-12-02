@@ -19,7 +19,7 @@ All noise is seeded from reset(seed), so an episode is reproducible."""
 from __future__ import annotations
 
 import math
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 import mujoco
 import numpy as np
@@ -150,6 +150,7 @@ class SimBackend:
         self._look_jitter = np.zeros(5)
         self._at_look = False
         self._last_det: Detection | None = None
+        self.on_tick: Callable[[SimBackend], None] | None = None  # e.g. a video recorder
         self.reset(0)
 
     # -- scene construction ----------------------------------------------------------------
@@ -209,7 +210,6 @@ class SimBackend:
         )  # fmt: skip
 
         home_sim = JointMap.from_config(self.cfg)
-        home_q = np.zeros(6)
         # the grip range comes from the model; JointMap defaults match the Menagerie values
         home_q = home_sim.to_sim(self._poses_real["home"])
         qpos = list(home_q) + [x0, y0, half, 1.0, 0.0, 0.0, 0.0]
@@ -325,6 +325,8 @@ class SimBackend:
         ):  # a fresh arrival at LOOK: the pose repeats only to +-1 deg
             self._look_jitter = self._rng.uniform(-self._jitter_deg, self._jitter_deg, size=5)
         self._at_look = at_look
+        if self.on_tick is not None:
+            self.on_tick(self)
         return {j: float(v) for j, v in zip(JOINTS, real_now)}
 
     def now(self) -> float:
@@ -508,6 +510,10 @@ class SimBackend:
         except Exception:  # no GL context (headless Windows service, CI): never raise
             self._render_broken = True
             return None
+
+    def render_camera(self, name: str = "overview") -> np.ndarray | None:
+        """A frame from any camera of the scene ("wrist_cam", "overview"), or None without GL."""
+        return self._render(name)
 
     def capture(self) -> np.ndarray | None:
         """Newest wrist-camera frame, uint8 480x640x3, or None when rendering is unavailable."""
