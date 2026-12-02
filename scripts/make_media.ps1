@@ -22,9 +22,8 @@
   Output base name, letters, digits, '_' and '-' only. Use policy_run or agent_clip.
 
 .PARAMETER OutDir
-  Output folder (created if missing). Default: <repo root>\media, which git ignores in this
-  repo. For the Lovable site pass the synced site repo, for example
-  D:\Development\caap-site\public\media
+  Output folder (created if missing). Default: <repo root>\site\media, where the page and the
+  slides look for it.
 
 .PARAMETER Force
   Overwrite existing output files.
@@ -34,7 +33,7 @@
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make_media.ps1 `
-    -In D:\rec\final_run.mp4 -Name policy_run -OutDir D:\Development\caap-site\public\media
+    -In D:\rec\final_run.mp4 -Name policy_run
 
 .EXAMPLE
   # Re-run with a smaller target and overwrite the previous output
@@ -83,7 +82,7 @@ if (-not (Test-Path -LiteralPath $In -PathType Leaf)) { Fail "Input file not fou
 $inPath = (Resolve-Path -LiteralPath $In).ProviderPath
 
 # --- outputs -----------------------------------------------------------------------------
-if (-not $OutDir) { $OutDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'media' }
+if (-not $OutDir) { $OutDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'site\media' }
 if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null }
 $OutDir = (Resolve-Path -LiteralPath $OutDir).ProviderPath
 $mp4 = Join-Path $OutDir ($Name + '.mp4')
@@ -159,7 +158,7 @@ if ($mb -gt 25) {
     Write-Warning ("{0:N1} MB is above 25 MB. Venue Wi-Fi may stall on it. Re-run with -Crf 28 -Force, or trim the clip." -f $mb)
 }
 elseif ($mb -gt 10) {
-    Write-Host '  note  : above 10 MB. It still works (it syncs from GitHub), but Lovable cannot edit files that large; a smaller file loads faster on venue Wi-Fi.' -ForegroundColor Yellow
+    Write-Host '  note  : above 10 MB. It still works, but a smaller file loads faster on venue Wi-Fi.' -ForegroundColor Yellow
 }
 
 Write-Host ''

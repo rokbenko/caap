@@ -103,14 +103,23 @@ caap report runs\<time>-pick_place_bowl --compare --md --json-report
 The report finds the trials of section 4 by itself: every `caap real run` of exactly this policy file
 counts, the failed trials too, and takeovers get their own section. A changed file is another policy.
 
-`REPORT.md` and `report.json` are written next to the run. Every number on the site, the slides, the
-README and the form comes from them. The Lovable pack is in [lovable/](lovable/README.md).
+`REPORT.md` and `report.json` are written next to the run. Every number on the page, the slides, the
+README and the form comes from them.
+
+The page and the slides are plain HTML in `site/`. They read their numbers from `site/data.js`:
+
+```text
+python siteuild.py runs\<time>-pick_place_bowl     # with the trials on the arm, without the argument: simulation only
+git add site && git commit -m "Site: results from the arm"
+powershell -File scripts\publish_site.ps1             # https://rokbenko.github.io/caap/ and .../slides.html
+```
 
 ## 7. Capture while it runs
 
 Screen-record the terminal during sections 3 and 4 (Windows: Win+Alt+R), and film the arm with a
 phone during section 4 and, if you have time, the agent on the arm. `scripts\make_media.ps1` turns
-clips into the MP4 and poster the site wants.
+clips into the MP4 and poster the page and the slides look for (`site/media/policy_run.mp4` and
+`site/media/agent_clip.mp4`). Without them the page hides the videos and the slides show the replay.
 
 ## Freeze checklist (14:00)
 

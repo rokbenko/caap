@@ -17,8 +17,7 @@ CLAUDE.local.md
 
 # Run outputs and generated artefacts
 runs/
-site/
-media/
+/media/
 *.log
 
 # Tooling

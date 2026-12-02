@@ -4,6 +4,8 @@
 
 ### The model writes the policy. The robot runs the code.
 
+**Written by a model you can own. Run with no model at all.**
+
 One sentence in, one Python file out. An LLM writes the file, a simulator tests it, a person at the arm judges it, and the LLM fixes what failed. When the robot goes to work, the file runs alone, with no model, no network and no token bill. And if it ever gets stuck, a supervisor model takes over where the arm stopped, finds out why and finishes the job.
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-76B900)](LICENSE)
@@ -15,7 +17,7 @@ One sentence in, one Python file out. An LLM writes the file, a simulator tests 
 [![LLM calls by the policy: 0](https://img.shields.io/badge/LLM%20calls%20by%20the%20policy-0-111111)](#where-the-model-sits)
 [![Supervisor: Nemotron 3.5 Super VL](https://img.shields.io/badge/supervisor-Nemotron%203.5%20Super%20VL-A21CAF)](#when-the-policy-gets-stuck)
 
-**[The idea](#the-idea)** · **[How it works](#how-it-works)** · **[Supervisor](#when-the-policy-gets-stuck)** · **[Results](#results)** · **[Quickstart](#quickstart)** · **[On a real arm](#on-a-real-arm)** · **[Safety](#safety)** · **[Limits](#limits)** · **[Credits](#credits-and-prior-work)**
+**[Product page](https://rokbenko.github.io/caap/)** · **[Slides](https://rokbenko.github.io/caap/slides.html)** · **[The idea](#the-idea)** · **[Privacy](#what-leaves-the-building)** · **[How it works](#how-it-works)** · **[Supervisor](#when-the-policy-gets-stuck)** · **[Results](#results)** · **[Quickstart](#quickstart)** · **[On a real arm](#on-a-real-arm)** · **[Safety](#safety)** · **[Limits](#limits)** · **[Credits](#credits-and-prior-work)**
 
 <img src="docs/assets/report.svg" width="880" alt="Terminal output of caap report: the same model steering the arm live, compared with the policy it wrote. Speed, cost per episode and LLM calls at run time.">
 
@@ -45,6 +47,19 @@ CaaP takes that idea and adds what makes code trustworthy everywhere else: **tes
 | **Can you review it before it moves?** | no | no, the code does not exist yet | yes, line by line |
 | **What a new situation costs** | new demonstrations | more thinking, on the spot | one rescue, then one more round of the loop |
 | **What the thousandth episode costs** | inference | the same tokens as the first one | motion time only |
+
+### What leaves the building
+
+Does our data leave the company? [Two out of three German companies that use AI](https://www.bitkom.org/Presse/Presseinformation/Erstmals-nutzt-Mehrheit-Unternehmen-KI) name data protection as an obstacle, more than any other reason (Bitkom, September 2026). For a robot that a hosted model steers live the answer is uncomfortable: a fresh picture of the work cell, on every turn of every episode.
+
+| | Live agent on a closed API | CaaP, Nemotron on Token Factory | CaaP, Nemotron on your own server |
+|---|---|---|---|
+| While the program is written | no program exists in advance | the task, test results and pictures | nothing |
+| **While the robot works** | a camera picture on every turn | **nothing** | **nothing** |
+| When it gets stuck | a camera picture on every turn | the file, the log and a picture | nothing |
+| What we ran on 2 December 2026 | simulation | simulation | the whole loop with every outside connection blocked and a stand-in model |
+
+The finished file calls no model and opens no connection. The model that writes it can be yours: Claude and the frontier GPT models cannot be downloaded, and Nemotron 3.5 Super VL can. [How to keep everything in the building](#keep-everything-in-the-building) takes one line in the settings.
 
 ### What Apple measured
 
@@ -334,6 +349,19 @@ The live agent gets the same skills, the same motion checks and a fresh camera p
 | **Claude Sonnet 5.5**, closed, for comparison | live agent | 10 of 10 | 21.1 s | 3.7 | $0.033 | none |
 | | **CaaP policy** | **10 of 10** | **12.3 s** | **0** | **$0** | 1.8 min and $0.16 |
 
+### Open against closed
+
+As a pilot the open model loses. As an author it draws level.
+
+| | Nemotron 3.5 Super VL, open weights | Claude Sonnet 5.5, closed |
+|---|---|---|
+| As the pilot, steering live | 6 of 10, 75.4 s per success | 10 of 10, 21.1 s per success |
+| As the author, the ten placements of the loop | 9 of 10 | 10 of 10 |
+| **As the author, fifty new placements** | **45 of 50** | **45 of 50** |
+| Model calls while the file runs | 0 | 0 |
+
+On this task the tests and the feedback closed the gap, so choosing the model you can host cost no quality. It is one run each, and [without the example in the prompt](#how-to-read-these-numbers) Claude is ahead again.
+
 ### Does it hold on placements the loop never saw?
 
 The loop trains on ten placements, so the honest question is how the same file does on fifty new ones.
@@ -363,6 +391,7 @@ The supervisor was called 9 times and finished the task 8 times. A takeover took
 - **One run per row.** A model writes something different every time, so a second run gives different numbers.
 - **The prompt contains an example.** It shows the file format with a simple attempt at this same task. On its own the example does not pass the 9 of 10 gate, and a test keeps it that way. What the loop adds is the distance from that row to the others. The live agent gets the skill descriptions and no example.
 - **Ten placements are few.** A policy that scores 9 of 10 can be an 80 percent policy, as the second table shows. `caap run --seeds 30` buys a stricter gate for a longer wait.
+- **"Default reasoning" is the setting CaaP ships with**, `reasoning_effort: low` in [`config/models.yaml`](config/models.yaml). "Off" is `none`.
 - **Reasoning is a dial, not a virtue.** As an author, Nemotron needed 1.8 minutes and 8 calls with reasoning off, and 10.7 minutes and 13 calls with its default reasoning. Both reached 9 of 10. As a live agent it was the other way round: 6 of 10 with reasoning, 0 of 10 without. In the slower run, the version that passed came from the loop's fallback, where the logic is frozen and the model may change only the numbers.
 - **The live agent's clock includes its thinking.** The policy's time is motion only, because there is nothing else.
 
@@ -494,9 +523,22 @@ flowchart TD
 | Supervisor | the same model, with its default reasoning | finishes an episode the policy could not finish, and says why it failed |
 | Live agent | the same model | steers the arm in `caap baseline agent`, for comparison only |
 
-Nemotron 3.5 Super VL has open weights, takes images, and costs $0.30 per million input tokens and $0.90 per million output tokens on Token Factory. A key suffix sets the reasoning effort, so `nemotron_super_vl_nebius:none` turns it off.
+Nemotron 3.5 Super VL has open weights under a [licence](https://openmdw.ai/license/1-1/) that allows commercial use, changes and hosting it yourself. It takes images, and costs $0.30 per million input tokens and $0.90 per million output tokens on Token Factory. A key suffix sets the reasoning effort, so `nemotron_super_vl_nebius:none` turns it off.
 
 Any OpenAI-compatible endpoint works. Add the provider and the model to [`config/models.yaml`](config/models.yaml) and pass its key with `caap run --coder <key>`. A model you name is never swapped for another one silently. Closed models appear on this page for comparison only and are never the default.
+
+### Keep everything in the building
+
+The weights are [on Hugging Face](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4), and NVIDIA lists a single GPU such as one H200 or one RTX PRO 6000 as enough for the 4-bit version. Serve it with vLLM, SGLang or NVIDIA NIM (the model card has the full command), then put two lines into `.env`:
+
+```text
+CAAP_ONLY_MODEL=nemotron_super_vl_local            # every role uses this one model
+CAAP_LOCAL_BASE_URL=http://localhost:8000/v1       # or another machine in the building
+```
+
+`CAAP_ONLY_MODEL` is a lock, not a preference. The author, the judge, the supervisor and the live agent all use that model, no API key is needed, and every other endpoint is refused, also as a fallback and also when somebody passes another model by hand. [`tests/test_local_model.py`](tests/test_local_model.py) runs the whole loop with every key removed and every connection to another machine refused, and a policy comes out.
+
+**What we have not done yet:** run the real model on a machine of our own. In that test a small stand-in server answers. The measured runs on this page used Nebius Token Factory, whose public list places this model in a region in the United States, and which stores inputs and outputs unless zero data retention is switched on. So our own test data did leave the building. Yours does not have to.
 
 ## Repository map
 
@@ -515,6 +557,7 @@ caap/
 config/        models, limits, taught poses, camera, the task
 policies/      a baseline policy written outside the loop
 results/       the reports and policies behind the numbers on this page
+site/          the product page and the slides, plain HTML with the measured numbers in data.js
 docs/          operator guide, runbook, frozen interfaces
 tests/         more than 1,200 tests. None of them needs a robot, a key or a network
 ```
