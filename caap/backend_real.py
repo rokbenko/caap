@@ -297,9 +297,9 @@ def require_taught_poses(
 
 
 def gripper_holding(opening: float, goal: float) -> bool:
-    """The jaws are closed on something: commanded shut (goal 25 or less) yet stopped open (between 8
+    """The jaws are closed on something: commanded shut (goal 25 or less) yet stopped open (between 5
     and 90) and lagging the command by 4 or more. Both ``is_holding()`` and the release tracker use it."""
-    return goal <= 25.0 and 8.0 < opening < 90.0 and opening - goal >= 4.0
+    return goal <= 25.0 and 5.0 < opening < 90.0 and opening - goal >= 4.0  # 8 missed a paper ball that the jaws squash
 
 
 def tcp_pose(joints: Mapping[str, float]) -> tuple[float, float, float, float] | None:

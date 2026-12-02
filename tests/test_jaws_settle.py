@@ -92,3 +92,14 @@ def test_jaws_moving_needs_a_moment_of_watching(closing):
 
 def test_the_simulator_keeps_its_timing():
     assert not hasattr(SimBackend, "jaws_moving")
+
+
+def test_a_squashed_paper_ball_counts_as_held_and_the_rest_opening_does_not():
+    """Measured on the physical arm on 2 December 2026: firm paper between the jaws leaves them about 6 percent
+    open, and the recorded rest pose reads 2.5 with nothing in them. The limit was 8 and missed the ball."""
+    from caap.backend_real import gripper_holding
+
+    assert gripper_holding(6.5, 0.0) is True
+    assert gripper_holding(30.0, 0.0) is True, "a 3 cm cube"
+    assert gripper_holding(2.5, 0.0) is False, "nothing in the jaws"
+    assert gripper_holding(30.0, 60.0) is False, "not commanded shut"
