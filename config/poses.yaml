@@ -1,0 +1,6 @@
+# Taught with `caap robot freedrive --name <NAME>` (torque off, hand-guide, press Enter).
+# Degrees in the order of caap.types.JOINTS; the gripper is 0-100. null = not taught yet.
+home: null
+look: null    # camera looks down at the spawn box, about 25-30 cm up, gripper open
+bowl: null    # gripper above the bowl, ready to release
+check: null   # camera looks into the bowl to verify the cube

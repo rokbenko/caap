@@ -1,0 +1,88 @@
+# Model registry. A role resolves as: CLI flag > CAAP_<ROLE> env var > defaults below.
+# Ids and prices verified 1 Dec 2026 against https://tokenfactory.nebius.com/api/public/models_info
+# (public JSON, no key). Re-check status at 08:15: some Token Factory entries show status "error".
+
+defaults:
+  coder: nemotron_super_vl_nebius
+  judge: nemotron_super_vl_nebius
+  fast: nemotron_lightning_nebius
+  agent: nemotron_super_vl_nebius        # live-agent baseline controller: same model as the coder
+  coder_alt: kimi_k31_pro_nebius         # open-weight fallback coder on Token Factory
+  fallback_chain: [nemotron_super_vl_nebius, kimi_k31_pro_nebius, nemotron_super_vl_nvidia]
+
+providers:
+  nebius:    {base_url: "https://api.tokenfactory.nebius.com/v1/", key_env: NEBIUS_API_KEY}
+  nvidia:    {base_url: "https://integrate.api.nvidia.com/v1", key_env: NVIDIA_API_KEY}
+  anthropic: {base_url: "https://api.anthropic.com/v1/", key_env: ANTHROPIC_API_KEY}
+  openai:    {base_url: "https://api.openai.com/v1", key_env: OPENAI_API_KEY}
+  stub:      {base_url: null, key_env: null}   # offline: replies with policies/seed_policy.py
+
+# open_weights is shown on the site and in the form. price_per_mtok is USD per 1M tokens.
+# reasoning.honoured is "unverified" until the 08:15 check reads usage.completion_tokens_details.
+models:
+  nemotron_super_vl_nebius:
+    provider: nebius
+    id: nvidia/Nemotron-3.5-Super-VL
+    open_weights: true
+    vision: true
+    json_schema: true
+    context: 1000000
+    max_tokens_default: 16000          # reasoning shares max_tokens; keep it generous
+    reasoning: {param: reasoning_effort, code: low, judge: none, agent: low, honoured: unverified}
+    send_temperature: true
+    price_per_mtok: {in: 0.30, out: 0.90, cached_in: 0.06}
+
+  nemotron_lightning_nebius:
+    provider: nebius
+    id: nvidia/Nemotron-3_5-Lightning     # note the underscore
+    open_weights: true
+    vision: false
+    json_schema: true
+    price_per_mtok: {in: 0.06, out: 0.24, cached_in: 0.03}
+
+  nemotron_super_vl_nvidia:
+    provider: nvidia
+    id: nvidia/nemotron-3.5-super-vl-120b-a12b
+    open_weights: true
+    vision: true
+    json_schema: true
+    max_tokens_default: 16000
+    reasoning: {param: reasoning_effort, code: low, judge: none, agent: low, honoured: documented}
+    price_per_mtok: {in: 0.0, out: 0.0}
+
+  kimi_k31_pro_nebius:
+    provider: nebius
+    id: moonshotai/Kimi-K3.1-Pro
+    open_weights: true
+    vision: true
+    price_per_mtok: {in: 2.0, out: 10.0}
+
+  deepseek_v41_flash_nebius:
+    provider: nebius
+    id: deepseek-ai/DeepSeek-V4.1-Flash-1017
+    open_weights: true
+    vision: true
+    price_per_mtok: {in: 0.30, out: 1.20}
+
+  claude_sonnet:                          # closed: bench baseline only, never the default path
+    provider: anthropic
+    id: claude-sonnet-5-5
+    open_weights: false
+    vision: true
+    send_temperature: false               # temperature below 1 returns HTTP 400 on Claude 4.7+
+    reasoning: null
+    price_per_mtok: {in: 2.0, out: 10.0}
+
+  gpt:                                    # closed: bench baseline only
+    provider: openai
+    id: gpt-6-astra                       # VERIFY the id and price on the day
+    open_weights: false
+    vision: true
+    price_per_mtok: null
+
+  stub:
+    provider: stub
+    id: seed-policy
+    open_weights: false
+    vision: false
+    price_per_mtok: {in: 0.0, out: 0.0}

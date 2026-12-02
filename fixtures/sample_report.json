@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-02T14:05:00+01:00",
+  "illustrative": true,
+  "task": {
+    "name": "pick_place_bowl",
+    "text": "Pick up the cube and put it in the bowl."
+  },
+  "models": [
+    {"key": "nemotron_super_vl_nebius", "id": "nvidia/Nemotron-3.5-Super-VL", "provider": "nebius", "open_weights": true, "role": "coder, judge, agent", "price_in": 0.30, "price_out": 0.90},
+    {"key": "nemotron_lightning_nebius", "id": "nvidia/Nemotron-3_5-Lightning", "provider": "nebius", "open_weights": true, "role": "fast", "price_in": 0.06, "price_out": 0.24},
+    {"key": "claude_sonnet", "id": "claude-sonnet-5-5", "provider": "anthropic", "open_weights": false, "role": "bench baseline", "price_in": 2.0, "price_out": 10.0}
+  ],
+  "synthesis": {
+    "minutes": 11.7,
+    "iterations": 5,
+    "sim_runs": 5,
+    "real_trials": 3,
+    "llm_calls": 14,
+    "tokens_in": 41200,
+    "tokens_out": 6300,
+    "usd": 0.018,
+    "versions": [
+      {"version": 1, "phase": "correctness", "sim_success": 6, "sim_total": 10, "median_time_s": 14.8, "refusals": {"too_fast@3": 2}, "changes": ["first draft from the seed skeleton"], "usd": 0.002},
+      {"version": 2, "phase": "correctness", "sim_success": 9, "sim_total": 10, "median_time_s": 14.2, "refusals": {}, "changes": ["lowered the approach height to 6 cm", "merged retreat and home"], "usd": 0.003},
+      {"version": 3, "phase": "real", "sim_success": 10, "sim_total": 10, "median_time_s": 13.9, "refusals": {}, "changes": ["corrected the x offset by 0.4 cm from the camera"], "real_success": 1, "real_total": 1, "usd": 0.004},
+      {"version": 4, "phase": "speed", "sim_success": 10, "sim_total": 10, "median_time_s": 9.6, "refusals": {}, "changes": ["shorter durations"], "usd": 0.004},
+      {"version": 5, "phase": "speed", "sim_success": 10, "sim_total": 10, "median_time_s": 7.9, "refusals": {}, "changes": ["opened the gripper during the final descent"], "real_success": 2, "real_total": 2, "usd": 0.005}
+    ]
+  },
+  "policy": {
+    "path": "runs/20261202-141502/policy_v5.py",
+    "sim_success": 10,
+    "sim_total": 10,
+    "real_success": 9,
+    "real_total": 10,
+    "median_time_s": 7.9,
+    "first_time_s": 14.2,
+    "floor_s": 5.1,
+    "llm_calls": 0,
+    "usd_per_episode": 0.0
+  },
+  "agent": {
+    "model_key": "nemotron_super_vl_nebius",
+    "backend": "real",
+    "episodes": 5,
+    "successes": 3,
+    "median_wall_s": 95.6,
+    "median_llm_s": 87.2,
+    "median_motion_s": 8.4,
+    "calls_per_episode": 11,
+    "tokens_in_per_episode": 52000,
+    "tokens_out_per_episode": 3100,
+    "usd_per_episode": 0.031,
+    "rows": []
+  },
+  "compare": {
+    "speedup": 12.1,
+    "breakeven_episodes_time": 8,
+    "breakeven_episodes_usd": 1,
+    "cost_per_1000_agent": 31.0,
+    "cost_per_1000_caap": 0.018,
+    "projection": [
+      {"label": "same token counts at Claude Sonnet 5.5 list price (projection)", "usd_per_episode": 0.14}
+    ]
+  },
+  "bench": {
+    "rows": [
+      {"model_key": "nemotron_super_vl_nebius", "open_weights": true, "runs": 3, "passed": 3, "median_iters": 3, "median_minutes": 9.2, "usd_per_policy": 0.06, "median_latency_s": 14.1, "final_sim_success_median": 10, "final_cycle_s_median": 8.3, "reasoning": "low"},
+      {"model_key": "claude_sonnet", "open_weights": false, "runs": 3, "passed": 3, "median_iters": 2, "median_minutes": 6.4, "usd_per_policy": 0.52, "median_latency_s": 9.8, "final_sim_success_median": 10, "final_cycle_s_median": 8.1}
+    ],
+    "seed_policy": {"success": 8, "total": 10, "cycle_s": 14.9},
+    "protocol": {"seeds": 10, "max_iters": 8, "speed_iters": 3, "runs_per_model": 3}
+  },
+  "assets": {
+    "run_dir": "runs/20261202-141502",
+    "videos": {"policy_run": "media/policy_run.mp4", "agent_clip": "media/agent_clip.mp4"},
+    "images": {},
+    "terminal_svg": "runs/20261202-141502/terminal.svg",
+    "events_jsonl": "runs/20261202-141502/events.jsonl"
+  },
+  "notes": ["ILLUSTRATIVE FIXTURE: these numbers are made up for layout work and are never shown as results."]
+}

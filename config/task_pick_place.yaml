@@ -1,0 +1,27 @@
+name: pick_place_bowl
+text: "Pick up the cube and put it in the bowl."
+
+# Measure the real props on the day and update; the sim reads the same numbers.
+objects:
+  cube: {size_m: 0.03, mass_kg: 0.02}
+  bowl: {inner_xy_m: [0.12, 0.12], wall_h_m: 0.04}
+
+scene:
+  bowl_xy: [0.22, -0.08]                   # fixed by tape, base frame. TODO: measure
+  spawn_region: [0.15, 0.25, 0.02, 0.10]   # xmin, xmax, ymin, ymax: the camera footprint at LOOK minus a margin
+
+success:
+  cube_in_bowl: true
+  gripper_open: true
+  arm_home: true
+
+budgets:
+  seeds: 10
+  max_iters: 8
+  real_trials: 5
+  speed_iters: 2
+  sim_pass_correctness: 9     # of `seeds`
+  sim_pass_speed: 10
+  episode_timeout_s: 40
+  deadline: "14:00"
+  budget_usd: 10

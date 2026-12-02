@@ -1,0 +1,41 @@
+[project]
+name = "caap"
+version = "0.1.0"
+description = "CaaP (Code as a Policy): an LLM writes, tests and fixes robot policies. The final policy runs with zero LLM calls. Nemotron-first, LLM-agnostic."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.12"
+dependencies = [
+  "mujoco>=3.1.3",
+  "numpy>=1.26",
+  "openai>=1.40",
+  "pyyaml>=6.0",
+  "python-dotenv>=1.0",
+  "rich>=13.7",
+  "typer>=0.12",
+]
+
+[project.optional-dependencies]
+# Real arm: LeRobot (SO-101 follower) and the camera. Lazy-imported, so sim and web never need them.
+real = ["lerobot[feetech]>=0.6.1,<0.8", "opencv-python-headless>=4.8"]
+# Hosted playground (Hugging Face Space) and site tooling.
+web = ["gradio>=4.40", "imageio[ffmpeg]>=2.34", "matplotlib>=3.8"]
+dev = ["pytest>=8.0", "ruff>=0.5"]
+
+[project.scripts]
+caap = "caap.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["caap"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

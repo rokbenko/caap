@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets and local config (never commit keys)
+.env
+.env.*
+!.env.example
+CLAUDE.local.md
+
+# Run outputs and generated artefacts
+runs/
+site/
+media/
+*.log
+
+# Tooling
+.claude/
+.vscode/
+.idea/
