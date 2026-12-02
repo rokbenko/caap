@@ -113,6 +113,8 @@ class Rig:
         def ask(keys, message):
             self.asked.append(list(keys))
             key = self.answers.pop(0) if self.answers else None
+            if callable(key):  # the operator does something else than press a key (Ctrl-C ...)
+                key = key()
             if key == "r" and self._trigger is not None:
                 self._countdown = self._trigger[0]
             return key
@@ -382,3 +384,66 @@ def test_no_key_at_the_run_prompt_says_why_the_run_ended(rig):
     assert code == 0 and not rig.reached_look()
     notices = [e["message"] for e in rig.events() if e["type"] == "Notice"]
     assert any("a person must press r for every real trial" in m for m in notices)
+
+
+# ------------------------------------------------------------------------ Ctrl-C at a prompt
+def test_ctrl_c_at_the_second_run_prompt_rests_the_arm_and_keeps_the_policy(rig, capsys):
+    def ctrl_c():
+        rig.backends[-1].safety.interrupt()  # what the SIGINT handler does before it raises
+        raise KeyboardInterrupt
+
+    code = rig.run(["r", "y", ctrl_c])
+    assert code == 130
+    assert rig.released(), "held, then driven to rest and let go there"
+    assert (rig.run_dir / "policy_final.py").read_text(encoding="utf-8") == SEED
+    assert (rig.run_dir / "run_summary.json").exists()
+    assert rig.kinds().count("RunFinished") == 1 and rig.kinds().count("RealTrial") == 1
+    assert "returning to the rest pose" in capsys.readouterr().out
+
+
+# ------------------------------------------------- the Live view and the operator's keys together
+def test_the_live_view_is_paused_while_the_operator_is_asked(rig, monkeypatch):
+    """The production prompt path (prompt_operator) with the production Rich renderer and its Live
+    view: paused for every key, running again during the trial, stopped at the end."""
+    import io
+
+    from rich.console import Console
+
+    from caap.ui import renderers
+    from caap.ui.keys import prompt_operator
+
+    screen = io.StringIO()
+    made = []
+
+    def make_renderer(opts=None, console=None, *, run_dir=None):
+        made.append(
+            renderers.RichRenderer(
+                Console(file=screen, force_terminal=True, width=110, color_system=None), live=True, run_dir=run_dir
+            )
+        )
+        return made[-1]
+
+    monkeypatch.setattr(renderers, "make_renderer", make_renderer)
+    answers = ["r", "y", "r", "y"]
+    live_at_read, live_in_trial = [], []
+
+    def read(keys, timeout=None):
+        live_at_read.append(made[-1]._live is not None)
+        key = answers.pop(0)
+        if key == "r" and rig._trigger is not None:
+            rig._countdown = rig._trigger[0]
+        return key
+
+    factories = rig.factories()
+    factories.ask = lambda bus: (lambda keys, message: prompt_operator(list(keys), message, bus=bus, read=read))
+    rig.after_sends(200, lambda: live_in_trial.append(made[-1]._live is not None))
+    code = execute_run(rig.opts(), RunArgs(phases="correctness,real", yes=True, speed_scale=0.5), factories)
+    assert code == 0
+    assert live_at_read == [False] * 4, "the Live view never repaints while a key is read"
+    assert live_in_trial == [True], "and it is back while the arm moves"
+    assert made[-1]._live is None and made[-1]._closed, "stopped and closed at the end"
+    text = screen.getvalue()
+    assert "press r to run" in text and "Did the cube end up in the bowl" in text
+    assert "cube_in_bowl is inferred" in text, "the arm's notice was printed by the renderer, not over it"
+    assert (rig.run_dir / "terminal.svg").exists()
+    assert rig.kinds()[-1] == "RunFinished" and rig.released()
