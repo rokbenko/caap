@@ -100,7 +100,7 @@ def test_the_first_message_holds_the_whole_case_and_the_arm_as_it_is():
     assert "Turn 1 of 8. Time used: 0 s of 180 s." in user and "DIAGNOSIS: <one sentence" in user
     later = llm.calls[1]["messages"][1]["content"]
     assert "Your diagnosis: the cube was 9 mm away" in later and POLICY.strip() in later, "the conversation is rebuilt every turn"
-    assert "[turn 1] you ran:\n```python\ns.look()\n```" in later and "the task is not done yet" in later
+    assert "[turn 1] you ran:\n```python\ns.look()\n```" in later and "the environment checked: the task is not done yet" in later
     assert "DIAGNOSIS: <one sentence" not in later
 
 
@@ -223,6 +223,36 @@ def test_a_stop_during_the_success_check_and_while_reading_the_sensors():
     world.skills.tcp = stopped
     out, llm = rescue(world, [first("s.look()")])
     assert out.safety_stop and not out.ok and out.stopped_by == "safety stop" and llm.calls == [] and world.host.stopped == 1
+
+
+def test_an_e_stop_while_the_model_thinks_does_not_wait_for_the_answer():
+    pressed = threading.Event()
+
+    class Slow(ScriptedLLM):
+        def chat(self, *a, **k):
+            threading.Timer(0.3, pressed.set).start()
+            time.sleep(8)
+            return reply(first("s.look()"))
+
+    world = World([Step()])
+    world.backend.safety = SimpleNamespace(stop_requested=pressed.is_set)
+    started = time.monotonic()
+    out, _ = rescue(world, Slow([]))
+    assert time.monotonic() - started < 4 and out.safety_stop and not out.ok and out.stopped_by == "safety stop"
+    assert world.host.snippets == [] and world.host.stopped == 1 and out.llm_s > 0
+    out, llm = rescue(world, [first("s.look()")])
+    assert out.safety_stop and llm.calls == [], "already stopped: the model is not even asked"
+
+
+def test_the_model_is_told_when_the_check_moved_the_arm():
+    world = World([Step(), Step()])
+
+    def look_again():
+        world.skills.motion_s += 1.5
+        return False
+
+    _, llm = rescue(world, [first("s.look()"), block("s.look()")], succeeded=look_again, max_turns=2)
+    assert "the environment moved the arm to look: the task is not done yet" in llm.calls[1]["messages"][1]["content"]
 
 
 def test_ctrl_c_is_passed_on_and_the_sandbox_is_stopped():

@@ -215,13 +215,21 @@ class _OutOfTime(RuntimeError):
     pass
 
 
+def _stop_requested(backend: Any) -> bool:
+    """Did somebody ask the real arm to stop (an e-stop key, Ctrl-C, a latched trip)? The simulator has no
+    safety layer, so the answer there is no."""
+    ask = getattr(getattr(backend, "safety", None), "stop_requested", None)
+    return callable(ask) and ask() is True
+
+
 class _Deadline:
     """The LLM with a deadline: a slow or overloaded endpoint must not hold the arm beyond the time limit.
-    The call runs in a daemon thread and is abandoned when the time is up; waiting in short steps also keeps
-    Ctrl-C working while the model thinks."""
+    The call runs in a daemon thread and is abandoned when the time is up, or when somebody stops the arm
+    while the model is thinking. Waiting in short steps also keeps Ctrl-C working meanwhile."""
 
-    def __init__(self, llm: Any, limit_s: float) -> None:
+    def __init__(self, llm: Any, limit_s: float, backend: Any = None) -> None:
         self._llm = llm
+        self._backend = backend
         self._end = time.monotonic() + limit_s
         self.lost_s = 0.0  # time spent on a call that never came back
         self.expired = False
@@ -236,8 +244,12 @@ class _Deadline:
                 box.put((None, exc))
 
         started = time.monotonic()
-        threading.Thread(target=work, name="caap-supervisor-llm", daemon=True).start()
+        if not _stop_requested(self._backend):
+            threading.Thread(target=work, name="caap-supervisor-llm", daemon=True).start()
         while True:
+            if _stop_requested(self._backend):
+                self.lost_s = time.monotonic() - started
+                raise SafetyStop("the arm was stopped while the model was thinking")
             try:
                 reply, error = box.get(timeout=0.1)
                 break
@@ -286,7 +298,7 @@ class LLMSupervisor:
                 before, arm_now(case.skills), turn, max_turns, elapsed_s, max_s, history, diagnosis=said["diagnosis"], **kw
             )
 
-        timed = _Deadline(self.llm, case.max_s)
+        timed = _Deadline(self.llm, case.max_s, case.backend)
         try:
             record = run_agent_episode(
                 timed, case.make_host(), case.skills, case.backend,

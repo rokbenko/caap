@@ -262,6 +262,9 @@ def run_agent_episode(
             messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
             try:
                 reply = llm.chat(role, messages, images=images, purpose=purpose, max_tokens=max_tokens)
+            except SafetyStop as stop:  # a supervisor's LLM watches the e-stop while the model thinks
+                ended, error = "safety stop", f"safety stop: {stop}"
+                break
             except Exception as exc:  # noqa: BLE001 - the LLM layer already retried and walked its chain
                 ended, error = "llm error", f"LLM failure: {_clip(exc, 300)}"
                 break
@@ -319,12 +322,14 @@ def run_agent_episode(
                     ended, error = "safety stop", f"safety stop: {stop}"
                 except Exception as exc:  # noqa: BLE001 - keep the numbers of this takeover
                     ended, error = "check failed", f"the success check failed: {type(exc).__name__}: {exc}"
-                totals.motion_s += meter.since(before)
+                check_s = meter.since(before)
+                totals.motion_s += check_s
                 if success:
                     ended = "task done"
                 if ended is not None:
                     break
-                history[-1] = (shown, result + "\nthe environment checked: the task is not done yet")
+                how = "moved the arm to look" if check_s > 0 else "checked"
+                history[-1] = (shown, f"{result}\nthe environment {how}: the task is not done yet")
                 continue
             if hr is not None and _cube_in_bowl(backend):  # the ENVIRONMENT decides, not the model
                 ended = "cube in bowl"
