@@ -240,7 +240,7 @@ def sim_bar(
     `done` is how many seeds have finished (default: all of them)."""
     gl = theme.g()
     total = max(int(total), 0)
-    cells = width or (theme.BAR_W if total > theme.BAR_W else max(total, 1))
+    cells = width or (theme.BAR_W if (total > theme.BAR_W or total == 0) else total)
     done = total if done is None else max(0, min(int(done), total))
     success = max(0, min(int(success), done))
     if total == 0:

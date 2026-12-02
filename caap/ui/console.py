@@ -8,6 +8,7 @@ without any CDN font.
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -51,6 +52,18 @@ def _option(opts: Any, name: str, default: Any = None) -> Any:
     return getattr(opts, name, default) if opts is not None else default
 
 
+def modern_terminal() -> bool:
+    """Windows Terminal, the VS Code terminal, ConEmu and ANSICON all process ANSI sequences, even
+    when Rich's own probe of the console handle says "legacy" (it does for a redirected handle)."""
+    env = os.environ
+    return bool(
+        env.get("WT_SESSION")
+        or env.get("TERM_PROGRAM") == "vscode"
+        or env.get("ConEmuANSI") == "ON"
+        or env.get("ANSICON")
+    )
+
+
 def make_console(
     opts: Any = None,
     *,
@@ -82,6 +95,7 @@ def make_console(
         force_terminal=force_terminal,
         no_color=True if no_color else None,
         color_system=None if (plain_ui or json_mode) else "auto",
+        legacy_windows=False if modern_terminal() else None,
     )
     if not console.is_terminal:
         # Piped or captured output is not a legacy console, whatever Windows reports for the handle.

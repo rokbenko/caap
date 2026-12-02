@@ -199,8 +199,22 @@ def panel_box() -> Box:
     return box.ASCII if is_ascii() else box.ROUNDED
 
 
+# Borderless table with only a rule under the header: SIMPLE_HEAD drawn with hyphens.
+ASCII_HEAD = Box(
+    "    \n"
+    "    \n"
+    " -- \n"
+    "    \n"
+    "    \n"
+    "    \n"
+    "    \n"
+    "    \n",
+    ascii=True,
+)
+
+
 def table_box() -> Box:
-    return box.ASCII2 if is_ascii() else box.SIMPLE_HEAD
+    return ASCII_HEAD if is_ascii() else box.SIMPLE_HEAD
 
 
 _ASCII_MAP = str.maketrans(
