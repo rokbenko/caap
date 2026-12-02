@@ -1213,9 +1213,9 @@ block(() => {
     v.addEventListener("error", () => { fig.hidden = true; fig.replaceChildren(); film(slot, list.slice(1), then); }, { once: true });
     v.src = src;
   };
-  const ARM = ["media/policy_run.mp4", "policy", "The file at work on the physical arm. No model is running."];
+  const ARM = ["media/policy_run.mp4", "policy", "Nemotron's file on the physical arm, real speed, no model call: a paper ball into a coffee cup. One of 3 successes in 6 runs."];
   const SIM = ["media/sim_policy.mp4", "policy", "The file Nemotron wrote, running alone in the simulator, recorded with every outside connection blocked."];
-  film("film-top", [ARM, SIM], used => { if (used === ARM[0]) film("film-sim", [SIM]); });
+  film("film-top", [ARM, SIM], used => { if (used === ARM[0]) { $("kpi").before($("film-top")); film("film-sim", [SIM]); } });
   film("film-rescue", [["media/sim_rescue.mp4", "sup", "A takeover in the simulator. The file stops and says why, and the supervisor continues where the arm stopped."]]);
   film("film-agent", [["media/agent_clip.mp4", "agent", "The same model steering the arm live. The arm waits while the model thinks."]]);
 });

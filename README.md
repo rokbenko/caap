@@ -19,6 +19,10 @@ One sentence in, one Python file out. An LLM writes the file, a simulator tests 
 
 **[Product page](https://rokbenko.github.io/caap/)** · **[Slides](https://rokbenko.github.io/caap/slides.html)** · **[The idea](#the-idea)** · **[Privacy](#what-leaves-the-building)** · **[How it works](#how-it-works)** · **[Supervisor](#when-the-policy-gets-stuck)** · **[Results](#results)** · **[Quickstart](#quickstart)** · **[On a real arm](#on-a-real-arm)** · **[Safety](#safety)** · **[Limits](#limits)** · **[Credits](#credits-and-prior-work)**
 
+<img src="docs/assets/arm.gif" width="720" alt="A phone film of the physical SO-101 arm running the file Nemotron wrote, which picks up a paper ball and drops it into a cut-down coffee cup. Real speed, one take. The policy's recorded time was 15.1 seconds, and it called no model.">
+
+<sub>Nemotron's file on the physical arm, real speed, no model call: a paper ball into a coffee cup. One of 3 successes in 6 runs.</sub>
+
 <img src="docs/assets/report.svg" width="880" alt="Terminal output of caap report: the same model steering the arm live, compared with the policy it wrote. Speed, cost per episode and LLM calls at run time.">
 
 <sub>Real output of caap report. Nemotron 3.5 Super VL with its default reasoning against the policy it wrote, ten simulated episodes each. Details under <a href="#results">Results</a>.</sub>
