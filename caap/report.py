@@ -35,6 +35,7 @@ from typing import Any
 import yaml
 
 from caap.events import EVENT_TYPES, Event
+from caap.gate import policy_hash
 from caap.paths import config_dir, repo_root, runs_dir
 from caap.records import EpisodeRecord, LLMRecord, read_jsonl
 from caap.report_schema import (
@@ -234,14 +235,66 @@ def compare(policy: PolicySummary, synthesis: Synthesis, agent: AgentSummary | N
 # --------------------------------------------------------------------------- building
 
 
-def _final_version(state: RunState) -> int | None:
+def _policy_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def _final_version(state: RunState, run_dir: Path | None = None) -> int | None:
+    """Which version is the final policy. The orchestrator names the file `policy_final.py`, so the
+    name alone does not say: then the version file with the same text decides, then the run's own
+    message ("v2 passed"), then the last version that passed the sim gate and was not rejected."""
     fin = state.finished
     if fin is not None and fin.policy_path:
-        match = re.search(r"policy_v(\d+)", fin.policy_path)
+        named = Path(fin.policy_path.replace("\\", "/")).name
+        match = re.fullmatch(r"policy_v(\d+)\.py", named)
         if match:
             return int(match.group(1))
+        if run_dir is not None:
+            final_text = _policy_text(Path(fin.policy_path)) or _policy_text(run_dir / named)
+            if final_text is not None:
+                same = [
+                    int(m.group(1))
+                    for p in run_dir.glob("policy_v*.py")
+                    if (m := re.fullmatch(r"policy_v(\d+)\.py", p.name))
+                    and policy_hash(_policy_text(p) or "") == policy_hash(final_text)
+                ]
+                if same:
+                    return max(same)
+        said = re.search(r"\bv(\d+)\b", fin.message or "")
+        if said and int(said.group(1)) in state.versions:
+            return int(said.group(1))
+    for view in reversed(state.ordered()):
+        passed = view.sim_success is not None and view.sim_total and view.sim_success >= SIM_PASS_FRACTION * view.sim_total
+        if view.sim_done and passed and view.speed_accepted is not False:
+            return view.version
     last = state.last_sim()
     return last.version if last else (state.latest or None)
+
+
+def _display_path(raw: str) -> str:
+    """A path as the report shows it: relative to the repository when it lives there, with `/`."""
+    path = Path(raw.replace("\\", "/"))
+    if path.is_absolute():
+        try:
+            return path.resolve().relative_to(repo_root().resolve()).as_posix()
+        except (ValueError, OSError):
+            return path.as_posix()
+    return path.as_posix()
+
+
+def _final_rows(mine: list[EpisodeRecord], tag: str | None) -> list[EpisodeRecord]:
+    """The policy episodes that belong to the final version (never a mix of versions)."""
+    if tag:
+        rows = [e for e in mine if e.version == tag]
+        if rows:
+            return rows
+    rows = [e for e in mine if e.version in (None, "", "final")]
+    if rows:
+        return rows
+    return mine if len({e.version for e in mine}) <= 1 else []
 
 
 def _synthesis(state: RunState, llm: list[LLMRecord]) -> Synthesis:
@@ -286,33 +339,38 @@ def _synthesis(state: RunState, llm: list[LLMRecord]) -> Synthesis:
     return synth
 
 
-def _policy(state: RunState, episodes: list[EpisodeRecord], agent: AgentSummary | None) -> PolicySummary:
+def _policy(
+    state: RunState,
+    episodes: list[EpisodeRecord],
+    agent: AgentSummary | None,
+    run_dir: Path | None = None,
+) -> PolicySummary:
     policy = PolicySummary()
     fin = state.finished
     totals = dict(fin.totals) if fin is not None else {}
-    final = _final_version(state)
+    final = _final_version(state, run_dir)
     if fin is not None and fin.policy_path:
-        policy.path = fin.policy_path
+        policy.path = _display_path(fin.policy_path)
     last = state.versions.get(final) if final is not None else None
-    if last is None or not last.sim_done:
-        last = state.last_sim()
-    if last is not None and last.sim_done:
+    if last is not None and last.sim_done:  # the final version's own simulation
         policy.sim_success, policy.sim_total = last.sim_success or 0, last.sim_total or last.seeds_total or 0
-    policy.sim_success = int(totals.get("sim_success", policy.sim_success))
-    policy.sim_total = int(totals.get("sim_total", policy.sim_total))
+    else:  # the orchestrator's totals, else the last simulation there was
+        last = state.last_sim()
+        policy.sim_success = int(totals.get("sim_success", last.sim_success if last else 0) or 0)
+        policy.sim_total = int(totals.get("sim_total", (last.sim_total or last.seeds_total) if last else 0) or 0)
 
     tag = f"v{final}" if final is not None else None
     mine = [e for e in episodes if e.mode == "policy"]
-    final_rows = [e for e in mine if e.version == tag] or mine
+    final_rows = _final_rows(mine, tag)
 
     real_rows = [e for e in final_rows if e.backend == "real"]
-    if real_rows:
+    if real_rows:  # measured episodes of the final policy win over the run's own trial counts
         policy.real_success, policy.real_total = sum(1 for e in real_rows if e.success), len(real_rows)
-    else:  # fall back to the trials of the final version made during the run
+    else:  # the trials of the final version made during the run
         trials = [t for t in state.trials if final is None or t.version == final]
         policy.real_success, policy.real_total = sum(1 for t in trials if t.success), len(trials)
-    policy.real_success = int(totals.get("real_success", policy.real_success))
-    policy.real_total = int(totals.get("real_total", policy.real_total))
+        if not trials and "real_total" in totals:
+            policy.real_success, policy.real_total = int(totals.get("real_success", 0)), int(totals["real_total"])
 
     # time per successful episode, motion only; same backend as the agent baseline when we can
     prefer = [agent.backend] if agent is not None and agent.backend else ["real", "sim"]
@@ -494,6 +552,15 @@ def build_report(run_dir: str | Path, *, models_path: Path | None = None, search
             bench = parse_bench(json.loads(bench_path.read_text(encoding="utf-8")))
         except (ValueError, OSError):
             notes.append("bench.json could not be read")
+    if bench is None and (run_dir / "report.json").exists():
+        # a bench table typed into report.json by hand must survive a rebuild of the report
+        try:
+            kept = ReportData.load(run_dir / "report.json").bench
+        except (ValueError, OSError, TypeError):
+            kept = None
+        if kept is not None and (kept.rows or kept.seed_policy):
+            bench = kept
+            notes.append("bench table kept from the existing report.json")
 
     agent = _agent(episodes)
     if agent is not None:
@@ -505,11 +572,9 @@ def build_report(run_dir: str | Path, *, models_path: Path | None = None, search
                 notes.append(f"agent headline is the arm ({agent.episodes} episodes); {len(sim_rows)} simulated agent episodes are in the rows")
     else:
         notes.append("no live-agent baseline found: comparison A is omitted (run `caap baseline agent`)")
-    if bench is None:
-        notes.append("no bench.json found: comparison B is omitted (run `caap bench`)")
 
     synthesis = _synthesis(state, llm)
-    policy = _policy(state, episodes, agent)
+    policy = _policy(state, episodes, agent, run_dir)
     if agent is not None and agent.backend == "real" and not any(
         e.mode == "policy" and e.backend == "real" and e.success for e in episodes
     ):

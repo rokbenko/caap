@@ -44,44 +44,14 @@ def print_report(
             console.print(c.section_label("Live agent vs frozen policy", "same model, same skills, same safety layer"))
             console.print(c.kpi_cards(report))
             console.print(c.compare_table(report))
-        else:
-            console.print(
-                Text.assemble(
-                    " ",
-                    (gl.arrow, theme.S_MUTED),
-                    " no live-agent baseline for this run: ",
-                    ("caap baseline agent --backend sim", theme.S_INFO),
-                    " first\n",
-                    style=theme.S_MUTED,
-                )
-            )
+        # no agent: the notes below already say so (and name the command), once
         if report.bench is not None and (report.bench.rows or report.bench.seed_policy):
+            # only when there is a table: a hand-made bench in report.json is shown, none is not mentioned
             console.print(c.section_label("Open vs closed coders", "same loop, simulation only"))
             console.print(c.bench_table(report))
-        else:
-            console.print(
-                Text.assemble(
-                    " ",
-                    (gl.arrow, theme.S_MUTED),
-                    " no bench table for this run: ",
-                    ("caap bench", theme.S_INFO),
-                    " first\n",
-                    style=theme.S_MUTED,
-                )
-            )
-    else:
-        hints = []
-        if report.agent is not None or report.bench is not None:
-            hints.append("caap report --compare")
-        if hints:
-            console.print(
-                Text.assemble(
-                    " Next   ",
-                    *[(h, theme.S_INFO) for h in hints],
-                    style="bold",
-                )
-            )
-            console.print()
+    elif report.agent is not None:
+        console.print(Text.assemble(" Next   ", ("caap report --compare", theme.S_INFO), style="bold"))
+        console.print()
 
     for note in report.notes:
         console.print(Text.assemble(" ", (gl.arrow, theme.S_MUTED), (f" {theme.safe(note)}", theme.S_MUTED)))
