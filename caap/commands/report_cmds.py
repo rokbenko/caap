@@ -98,7 +98,8 @@ def register(app: typer.Typer) -> None:
         md: Annotated[bool, typer.Option("--md", help="Write REPORT.md.")] = False,
         json_report: Annotated[bool, typer.Option("--json-report", help="Write report.json.")] = False,
         submission: Annotated[
-            bool, typer.Option("--submission", help="Print the form answers with real numbers.")
+            bool,
+            typer.Option("--submission", help="Cut (not built): exits 2. Copy numbers from REPORT.md."),
         ] = False,
     ) -> None:
         """Results table: versions, success, time, tokens and dollars, with the comparisons."""

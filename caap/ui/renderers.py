@@ -247,7 +247,8 @@ class RichRenderer:
 
         phase = ""
         if st.phase_name:
-            phase = f"phase {st.phase_index}/{st.phase_total} {st.phase_name}"
+            title = theme.PHASES.get(st.phase_name, (st.phase_name, ""))[0].lower()
+            phase = f"phase {st.phase_index}/{st.phase_total} {title}"
         parts.append(
             c.status_line(
                 st.elapsed(now),
