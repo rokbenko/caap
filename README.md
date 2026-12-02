@@ -75,10 +75,13 @@ flowchart TB
         b3 -. "what failed" .-> b1
     end
     LIVE ~~~ CAAP
+    CAAP ~~~ space["<br/><br/><br/>"]
     classDef model fill:#76B900,stroke:#3F6212,color:#111111
     classDef file fill:#FACC15,stroke:#A16207,color:#111111
+    classDef empty fill:none,stroke:none,color:none
     class a2,b1 model
     class b4 file
+    class space empty
 ```
 
 ### What you give up
