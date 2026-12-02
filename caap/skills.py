@@ -294,6 +294,8 @@ class Skills:
         self, waypoints: Sequence[Sequence[float]], open_pct: float | None = None
     ) -> PlanResult:
         start = self._observed()
+        if self._last_cmd is not None:  # keep squeezing: the command on a held cube is tighter than what is observed
+            start[5] = min(float(start[5]), float(self._last_cmd[5]))
         wps = [tuple(float(v) for v in w) for w in waypoints]
         res, traj = self.kin.plan_waypoints(
             wps,

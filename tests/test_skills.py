@@ -206,3 +206,21 @@ def test_unknown_or_refused_plans_are_not_executed():
 def test_the_sim_ignores_poses_taught_on_the_real_arm_by_default(tmp_path):
     taught = dict(CFG, sim=dict(CFG["sim"], use_taught_poses=False))
     assert sim_poses(taught) == {}
+
+
+def test_a_planned_move_keeps_squeezing_a_held_cube(sim):
+    """On a real arm the cube holds the jaws open: the command says 1, the sensor says 30. A plan that starts at
+    the sensor value lets go of the squeeze at the very moment the lift begins."""
+    skills = make(sim)
+    assert skills.move_to(0.20, 0.0, 0.06, 0.0, 2.0)
+    skills._last_cmd = [*skills._last_cmd[:5], 1.0]
+    held = [float(v) for v in skills._observed()]
+    held[5] = 30.0
+    skills._observed = lambda: list(held)
+    plan = skills.plan([(0.20, 0.0, 0.10, 0.0, 2.0, 1)])
+    assert plan.ok, plan
+    assert max(float(q[5]) for q in skills._plans[plan.id].q_deg) <= 1.0
+
+    skills._last_cmd = [*skills._last_cmd[:5], 90.0]  # jaws commanded open: what is observed is the truth
+    plan = skills.plan([(0.20, 0.0, 0.10, 0.0, 2.0, 1)])
+    assert plan.ok and float(skills._plans[plan.id].start_deg[5]) == 30.0

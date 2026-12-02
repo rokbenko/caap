@@ -113,7 +113,8 @@ def test_yes_is_the_owners_explicit_opt_in(arm):
     assert arm.follower.sends(), "the arm moved"
     arm.follower.log.clear()
     assert invoke(arm, "robot", "home", "--yes").exit_code == 0
-    assert invoke(arm, "robot", "look", "--yes").exit_code in (0, 5)  # no camera in this rig: exit 5 is fine
+    looked = invoke(arm, "robot", "look", "--yes")  # no camera in this rig, and conftest.py lets nobody open a real one
+    assert looked.exit_code == 5, looked.output
 
 
 def test_the_interactive_commands_accept_yes_for_a_script(arm):
