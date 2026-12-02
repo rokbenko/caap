@@ -86,9 +86,13 @@ def parse_phases(text: str) -> tuple[str, ...]:
 
 
 def exit_code_for(result: RunResult) -> int:
+    if result.stopped_by == "estop":
+        return int(Exit.SAFETY)  # a stop on the arm is exit 3 even when a policy had passed
+    if result.stopped_by == "error":
+        return int(Exit.FAILED)  # the loop crashed: never exit 0
     if result.ok:
         return int(Exit.OK)
-    return {"estop": int(Exit.SAFETY), "llm": int(Exit.LLM)}.get(result.stopped_by, int(Exit.FAILED))
+    return {"llm": int(Exit.LLM)}.get(result.stopped_by, int(Exit.FAILED))
 
 
 def task_facts(task: Any) -> str:

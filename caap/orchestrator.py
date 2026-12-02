@@ -16,6 +16,7 @@ import difflib
 import json
 import math
 import time
+import traceback
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -230,6 +231,22 @@ class _Loop:
         except SafetyStop as exc:
             self.stopped_by = "estop"
             self._notice("error", f"safety stop: {exc}")
+        except KeyboardInterrupt:
+            # Ctrl-C at an operator prompt or in an LLM call: finish the books (final policy, summary,
+            # RunFinished), then let the session see it: it holds the arm, rests it and exits 130.
+            self.stopped_by = "interrupted"
+            self._notice("warn", "interrupted (Ctrl-C)")
+            self._keep_arm_validated()
+            self._finish(passed and self.best is not None)
+            raise
+        except Exception as exc:  # a bug or a dead port must not lose the policy or the summary
+            self.stopped_by = "error"
+            self._notice("error", f"the loop failed: {type(exc).__name__}: {exc} (traceback in crash.txt)")
+            try:
+                (self.run_dir / "crash.txt").write_text(traceback.format_exc(), encoding="utf-8", newline="\n")
+            except OSError:
+                pass
+        self._keep_arm_validated()
         return self._finish(passed and self.best is not None)
 
     # ------------------------------------------------------------------------------ correctness
@@ -400,7 +417,7 @@ class _Loop:
                     self.opt.seeds,
                     base.real_ok,
                     len(base.trials),
-                    self.opt.vmax_deg_s,
+                    self.opt.vmax_deg_s * self._scale(),  # the cap plan() enforces in this run
                     self._budget(it),
                 )
                 self._remember(base, fb)
@@ -455,6 +472,28 @@ class _Loop:
                 )
             )
             self.best = self.real_validated
+
+    def _keep_arm_validated(self) -> None:
+        """However the loop ended, the final policy is one that survived the arm whenever any version
+        did. A version the arm never confirmed (the run stopped before or during its trials, or it
+        failed them) gives way to the last version that succeeded there."""
+        if self.opt.sim_only or self.deps.real is None or self.best is None:
+            return
+        kept = self.real_validated
+        if kept is None or self.best is kept or self.best.real_ok:
+            return
+        dropped = self.best
+        self._notice("warn", f"v{dropped.n} did not survive the arm; the final policy is v{kept.n}, which did")
+        if dropped.phase == "speed":
+            self.bus.publish(
+                SpeedCandidate(
+                    version=dropped.n,
+                    time_s=float(dropped.time_s or 0.0),
+                    accepted=False,
+                    reason="not confirmed on the real arm",
+                )
+            )
+        self.best = kept
 
     # --------------------------------------------------------------------------- propose and test
     def _propose(self, phase: str, iteration: int, *, images: list[bytes]) -> _Candidate | None:
@@ -615,12 +654,20 @@ class _Loop:
         scored = [v for v in self.versions.values() if v.suite is not None]
         return max(scored, key=lambda v: v.success, default=None)
 
+    def _scale(self) -> float:
+        scale = self.opt.speed_scale
+        return float(scale) if isinstance(scale, (int, float)) and 0.0 < scale <= 1.0 else 1.0
+
     def _floor(self) -> float | None:
-        """Physical floor at vmax: the option if given, else what the sim runner measured last."""
-        if self.opt.floor_s is not None:
-            return self.opt.floor_s
-        value = getattr(self.deps.sim, "last_floor_s", None)
-        return float(value) if isinstance(value, (int, float)) and value > 0 else None
+        """Physical floor at the speed this run enforces. The option, or what the sim runner measured
+        last, is the floor at vmax (speed scale 1.0); plan() refuses anything above vmax * speed
+        scale, so the floor the model can reach is that much longer."""
+        value = self.opt.floor_s
+        if value is None:
+            value = getattr(self.deps.sim, "last_floor_s", None)
+        if not isinstance(value, (int, float)) or value <= 0:
+            return None
+        return round(float(value) / self._scale(), 2)
 
     def _best_time(self) -> float | None:
         return self.best.time_s if self.best else None
@@ -696,6 +743,8 @@ class _Loop:
             if ok and best
             else f"no policy passed ({self.stopped_by or 'out of iterations'})"
         )
+        if ok and best and self.stopped_by:
+            message += f" (stopped: {self.stopped_by})"
         result = RunResult(
             ok=ok,
             run_dir=str(self.run_dir),
