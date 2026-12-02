@@ -73,6 +73,34 @@ class SlowMockClock(MockClock):
         await asyncio.sleep(0.03)
 
 
+class FakeWristCamera:
+    """A LeRobot-style camera object (connect / read_latest(max_age_ms) / disconnect) for the arm's
+    wrist camera: returns a fixed RGB frame, or raises like a stale or dead camera."""
+
+    def __init__(self, frame=None, *, stale: bool = False, fail_connect: str | None = None) -> None:
+        import numpy as np
+
+        self.frame = frame if frame is not None else np.full((72, 128, 3), 120, dtype=np.uint8)
+        self.stale = stale
+        self.fail_connect = fail_connect
+        self.is_connected = False
+        self.max_ages: list[int] = []
+
+    def connect(self, warmup: bool = True) -> None:
+        if self.fail_connect:
+            raise ConnectionError(self.fail_connect)
+        self.is_connected = True
+
+    def disconnect(self) -> None:
+        self.is_connected = False
+
+    def read_latest(self, max_age_ms: int = 500):
+        self.max_ages.append(max_age_ms)
+        if self.stale:
+            raise TimeoutError("OpenCVCamera latest frame is too old: 900.0 ms")
+        return self.frame.copy()
+
+
 class LoggedFollower(FakeFollower):
     """FakeFollower that logs ``(kind, detail)`` for every call into ``self.log``."""
 
@@ -181,6 +209,7 @@ def make_backend(
 
 
 __all__ = [
+    "FakeWristCamera",
     "SlowMockClock",
     "JOINTS",
     "START",

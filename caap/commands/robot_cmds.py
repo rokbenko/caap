@@ -348,6 +348,8 @@ def robot_status(ctx: typer.Context) -> None:
         out.say(f"taught poses: {', '.join(taught) or 'none'}" + (f"   missing: {', '.join(missing)}" if missing else ""))
         out.say(f"rest pose: {'recorded' if b.cfg.rest_pose else 'NONE (the close will keep torque on)'}")
         out.say(f"perception: {status.get('perception')}")
+        for tick_line in _tick_lines(status.get("tick") or {}):
+            out.say(tick_line)
         for err in status["errors"]:
             out.error(err)
         if status["ok"]:
@@ -657,10 +659,102 @@ def robot_freedrive(
 
 
 # -------------------------------------------------------------------------- later milestones (stubs)
+LOOK_SETTLE_S = 0.4
+"""Seconds the image gets to settle after the arm arrives (the same as Skills.look())."""
+
+
+def _tick_lines(tick: dict[str, Any]) -> list[str]:
+    """Text for `robot status`: the control tick and the bus timing, because the simulation policies
+    assume dt = 0.02 s and a slower bus stretches every motion."""
+    if not tick:
+        return []
+    dt = float(tick.get("dt_s", 0.02))
+    stretch = dt / 0.02
+    where = (
+        f"measured: send + read p50 {tick.get('send_plus_read_p50_ms')} ms, p90 {tick.get('send_plus_read_p90_ms')} ms"
+        if tick.get("measured")
+        else f"estimated from {tick.get('samples')} read-only cycles (a tick is two reads and a write): "
+        f"{tick.get('estimated_tick_ms')} ms"
+    )
+    lines = [
+        f"bus: one position read p50 {tick.get('read_p50_ms', '?')} ms, p90 {tick.get('read_p90_ms', '?')} ms",
+        f"control tick {where} -> dt = {dt * 1000:.0f} ms "
+        + ("(50 Hz reachable)" if tick.get("nominal_hz_reached") else f"(NOT 50 Hz: motions take about {stretch:.1f}x as long as the simulation assumes)"),
+    ]
+    if not tick.get("measured"):
+        lines.append("The real tick is measured with hold sends at the start of every control command (jog, home, teach).")
+    return lines
+
+
 @robot_app.command("look")
-def robot_look(ctx: typer.Context) -> None:
-    """Move to the taught LOOK pose and save one camera frame."""
-    not_built(ctx, "robot look", "S3 robot: after the first-contact milestone")
+def robot_look(
+    ctx: typer.Context,
+    speed_scale: Annotated[Optional[float], typer.Option("--speed-scale", help="1.0 = full speed. Default 0.5.")] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask before moving.")] = False,
+) -> None:
+    """Move to the taught LOOK pose, save one camera frame under runs/ and say how bright it is.
+
+    A black frame (mean brightness under 8 of 255) means a wrong camera index (CAAP_CAMERA), a lens
+    cap or a camera that is still starting: the command then exits 1.
+    """
+    from datetime import datetime
+
+    from caap import paths
+    from caap.perception import frame_stats, save_image
+
+    opts = get_opts(ctx)
+    out = Out(opts)
+    kb = _keyboard()
+    backend = _make_backend(opts, out, speed_scale=_check_speed(speed_scale))
+    if backend.poses.get("look") is None:
+        out.error("LOOK is not taught yet. Run: caap robot teach --name look")
+        raise typer.Exit(int(Exit.USAGE))
+
+    def body(b: Any) -> dict[str, Any]:
+        target = b.poses["look"]
+        plan = b.describe_move(target)
+        _print_plan(out, plan, "Move to LOOK")
+        if plan["violations"]:
+            for v in plan["violations"]:
+                out.error(v)
+            out.error("LOOK lies outside the safe range: re-teach it away from the limits (caap robot teach --name look).")
+            return {"exit_code": int(Exit.USAGE)}
+        _confirm(out, kb, yes, "The arm will move to LOOK and take one picture.")
+        b.move_joints(target)
+        frame = b.capture_fresh(settle_s=LOOK_SETTLE_S)
+        if frame is None:
+            out.error(
+                f"The camera gave no fresh frame ({b.camera_error or 'no camera'}). Check the USB cable and "
+                "CAAP_CAMERA (the index in Device Manager > Cameras); no other program may hold the camera."
+            )
+            return {"exit_code": int(Exit.HARDWARE)}
+        stats = frame_stats(frame)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        path = save_image(paths.runs_dir() / "frames" / f"look-{stamp}.jpg", frame)
+        out.say(
+            f"Saved {path}: {stats.width}x{stats.height}, mean brightness {stats.mean:.0f} of 255 "
+            f"(spread {stats.std:.0f}, 99th percentile {stats.peak:.0f})."
+        )
+        fields: dict[str, Any] = {
+            "path": str(path),
+            "width": stats.width,
+            "height": stats.height,
+            "mean": stats.mean,
+            "std": stats.std,
+            "black": stats.black,
+        }
+        if stats.black:
+            out.error(
+                "BLACK FRAME: wrong camera index (set CAAP_CAMERA), a lens cap, or the camera is still starting. "
+                "Run it again; if it stays black, `lerobot-find-cameras opencv` shows which index is which."
+            )
+            fields["exit_code"] = int(Exit.FAILED)
+        else:
+            out.say("Open the image and check that the spawn box and the bowl are in view.")
+        return fields
+
+    code = _run_session(out, backend, body, command="robot look", camera=True)
+    raise typer.Exit(code)
 
 
 @calib_app.command("bg")
