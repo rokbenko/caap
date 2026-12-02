@@ -19,11 +19,11 @@ One sentence in, one Python file out. An LLM writes the file, a simulator tests 
 
 **[Product page](https://rokbenko.github.io/caap/)** · **[Slides](https://rokbenko.github.io/caap/slides.html)** · **[The idea](#the-idea)** · **[Privacy](#what-leaves-the-building)** · **[How it works](#how-it-works)** · **[Supervisor](#when-the-policy-gets-stuck)** · **[Results](#results)** · **[Quickstart](#quickstart)** · **[On a real arm](#on-a-real-arm)** · **[Safety](#safety)** · **[Limits](#limits)** · **[Credits](#credits-and-prior-work)**
 
-<img src="docs/assets/arm.gif" width="720" alt="A phone film of the physical SO-101 arm running the file Nemotron wrote, which picks up a paper ball and drops it into a cut-down coffee cup. Real time at 1x speed with a running clock, one take. The policy's recorded time was 15.1 seconds, and it called no model.">
+<img src="docs/assets/arm.gif" width="720" alt="A phone video of the physical SO-101 arm running the file Nemotron wrote, which picks up a paper ball and drops it into a cut-down coffee cup. Real time at 1x speed with a running clock, one take. The policy's recorded time was 15.1 seconds, and it called no model.">
 
-### This film runs at 1x. Nothing is sped up.
+### This video runs at 1x. Nothing is sped up.
 
-The arm never waits for a model, because the file calls none. A film of an LLM steering the arm live would need speeding up: in our simulation, with a cube and a bowl, the same model took 75.4 s per success.
+The arm never waits for a model, because the file calls none. A video of an LLM steering the arm live would need speeding up: in our simulation, with a cube and a bowl, the same model took 75.4 s per success.
 
 <sub>Nemotron's file on the physical arm, one take, no model call: a paper ball into a coffee cup, from a spot taught by hand. One of 3 successes in 6 runs.</sub>
 
