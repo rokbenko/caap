@@ -464,6 +464,8 @@ class RealBackend:
                 raise
             if isinstance(exc, HardwareError):
                 raise
+            if type(exc).__name__ == "AdapterNotInstalled":  # LeRobot itself is missing: a usage error
+                raise HardwareError(str(exc), int(Exit.USAGE)) from exc
             raise HardwareError(f"could not connect to the arm: {_one_line(exc)}") from exc
         return self
 
@@ -604,7 +606,12 @@ class RealBackend:
         started = self._clock()
         try:
             if self._obs is None or started - self._obs_t > 0.25:
-                self._read_obs()  # the cache is old: the arm may have been moved or have sagged
+                try:
+                    self._read_obs()  # the cache is old: the arm may have been moved or have sagged
+                except SafetyStop:
+                    raise
+                except Exception as exc:
+                    raise self.safety.trip(f"serial: {_one_line(exc)}", "serial") from exc
             with self.safety.moving():
                 cmd = self.safety.check(target, self._obs)  # type: ignore[arg-type]
                 deadline = max(self._deadline, started) + self.dt
@@ -860,6 +867,10 @@ class RealBackend:
                 result = self._run(self._adapter.go_to_rest(), poll=self._poll_stop)
         except SafetyTrip as trip:
             self._on_trip(trip)
+            raise
+        except KeyboardInterrupt:
+            # Ctrl-C mid-move: cancelling the move leaves the servos with its last goal, so hold now
+            self._on_trip(self.safety.trip("Ctrl-C during the rest move", "sigint"))
             raise
         self.rest_result = result
         try:

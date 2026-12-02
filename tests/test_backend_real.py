@@ -508,3 +508,24 @@ def test_camera_url_asks_for_dshow_and_mjpg_before_the_size():
     assert spec.backend == "dshow" and spec.fourcc == "MJPG"
     assert (spec.width, spec.height, spec.fps) == (1280, 720, 30)
     assert spec.index_or_path == 0 and spec.name == "wrist"
+
+
+def test_ctrl_c_during_the_rest_move_holds_where_it_is(rig):
+    backend, follower, _, _ = rig()
+    backend.connect()
+    backend.move_joints(dict(START, shoulder_pan=40.0, shoulder_lift=-20.0, elbow_flex=20.0))
+    backend.adapter.clock = SlowMockClock()
+    calls = {"n": 0}
+
+    def ctrl_c_on_the_third_poll() -> None:
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise KeyboardInterrupt
+
+    backend._poll_stop = ctrl_c_on_the_third_poll
+    with pytest.raises(KeyboardInterrupt):
+        backend.rest()
+    held = dict(follower.positions)
+    assert follower.sends()[-1] == {j: held[j] for j in BODY}, "cancelling the move leaves its goal: hold now"
+    assert backend.sequence[-2:] == ["trip:sigint", "hold_after_trip"]
+    assert all(follower.torque.values())
