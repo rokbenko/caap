@@ -16,7 +16,6 @@ With a `supervisor` (`caap real run` only, never the loop) a policy that cannot 
 
 from __future__ import annotations
 
-import queue
 import threading
 import time
 from contextlib import contextmanager
@@ -145,7 +144,7 @@ class RealTrialRunner:
             self._stop_if_estop_was_pressed()
             summary = self._score(trial) if trial.ends is None else self._summary(trial)
         except SafetyStop as stop:
-            if trial.takeover is not None:  # the policy had already failed: that trial counts
+            if trial.takeover is not None or trial.human is not None:  # how it went is known: it counts
                 stop.trial = self._summary(trial)  # type: ignore[attr-defined]
             raise
         finally:
@@ -572,46 +571,6 @@ def stop_due(backend: Any, *, ignore: str | None = None) -> SafetyStop | None:
         if _getattr(safety, "interrupted", False):
             return trip("Ctrl-C", "sigint")
     return None
-
-
-class StoppableLLM:
-    """The LLM client of a supervisor on the real arm. While the model thinks (a minute and more) no control
-    tick runs. The call runs in a thread of its own and is given up as soon as somebody stops the arm: the run
-    ends at once instead of after the answer, and the answer is never used."""
-
-    def __init__(self, llm: Any, backend: Any) -> None:
-        self._llm = llm
-        self._backend = backend
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._llm, name)
-
-    def chat(self, *args: Any, **kwargs: Any) -> Any:
-        box: queue.Queue[tuple[Any, BaseException | None]] = queue.Queue(1)
-
-        def work() -> None:
-            try:
-                box.put((self._llm.chat(*args, **kwargs), None))
-            except BaseException as exc:  # noqa: BLE001 - handed to the caller
-                box.put((None, exc))
-
-        self._give_up_if_stopped()
-        threading.Thread(target=work, name="caap-supervisor-chat", daemon=True).start()
-        while True:
-            try:
-                answer, error = box.get(timeout=0.05)
-                break
-            except queue.Empty:
-                self._give_up_if_stopped()
-        self._give_up_if_stopped()  # a press that came with the answer
-        if error is not None:
-            raise error
-        return answer
-
-    def _give_up_if_stopped(self) -> None:
-        stop = stop_due(self._backend)
-        if stop is not None:
-            raise stop
 
 
 def _continue_from(fresh: Any, previous: Any) -> Any:

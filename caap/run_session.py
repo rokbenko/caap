@@ -31,7 +31,7 @@ from caap.events import (
 from caap.exitcodes import Exit
 from caap.loop_types import OperatorQuit, RunResult
 from caap.orchestrator import LoopDeps, LoopOptions, parse_deadline, run_loop
-from caap.real_runner import RealTrialRunner, StoppableLLM, missing_poses
+from caap.real_runner import RealTrialRunner, missing_poses
 from caap.records import append_jsonl
 from caap.supervisor_types import MAX_S, MAX_TURNS
 from caap.types import SafetyStop
@@ -501,8 +501,7 @@ def _load_supervisor(spec: str | None, cfg: Config, f: Factories, live: dict[str
         return None
 
     def make_llm(model_cfg: Config) -> Any:
-        llm = (f.make_llm or _default_make_llm)(model_cfg, live.get("run_dir"), live.get("bus"))
-        return StoppableLLM(llm, live.get("backend"))
+        return (f.make_llm or _default_make_llm)(model_cfg, live.get("run_dir"), live.get("bus"))
 
     load = f.make_supervisor
     if load is None:
@@ -578,7 +577,7 @@ def execute_real_run(
     from caap.commands.robot_cmds import Out, _run_session
 
     out = Out(opts)
-    live: dict[str, Any] = {}  # what a takeover needs and only exists once the run is on
+    live: dict[str, Any] = {}  # run_dir and bus: the supervisor's model client needs them, the run makes them
     try:
         helper = _load_supervisor(supervisor, cfg, f, live, out)
     except ConfigError as exc:
@@ -595,7 +594,6 @@ def execute_real_run(
     backend = (f.make_backend or _default_make_backend)(opts, notices, speed_scale)
 
     def body(connected: Any) -> dict[str, Any]:
-        live["backend"] = connected
         code = _real_trials(
             opts, console, cfg, task, policy, src, trials, f, connected, notices, judge=judge,
             supervisor=helper, supervisor_turns=supervisor_turns, supervisor_s=supervisor_s, live=live,

@@ -22,7 +22,7 @@ from caap import gate, run_session
 from caap.backend_real import save_yaml_keys
 from caap.config import ConfigError
 from caap.loop_types import OperatorQuit
-from caap.real_runner import SUPERVISOR_MARGIN_S, RealTrialRunner, StoppableLLM
+from caap.real_runner import SUPERVISOR_MARGIN_S, RealTrialRunner
 from caap.run_session import Factories, execute_real_run
 from caap.safety import VK_ESCAPE, VK_SPACE, SafetyConfig, SafetyLayer, SafetyTrip
 from caap.supervisor_types import MAX_S, MAX_TURNS, SupervisorResult
@@ -282,6 +282,18 @@ def test_n_counts_it_as_failed_and_goes_on_without_asking_twice():
     assert desk.questions() == [START, ASK] and desk.helper.cases == []
     assert not trial.success and trial.human == "n", "the operator said failed, whatever the camera sees"
     assert desk.arm.did[-1] == "home"
+
+
+def test_a_stop_after_n_does_not_lose_the_failed_trial():
+    desk = Desk(FAILED, in_bowl=[False])
+
+    def n_then_estop():
+        desk.arm.go_to_pose = lambda name: (_ for _ in ()).throw(desk.arm.safety.trip("E-STOP pressed", "estop"))
+        return "n"
+
+    with pytest.raises(SafetyStop) as caught:
+        desk.trial("r", n_then_estop)
+    assert caught.value.trial.human == "n" and caught.value.trial.record.success is False
 
 
 def test_q_ends_the_run_and_the_failed_trial_still_counts():
@@ -625,64 +637,6 @@ def test_a_press_the_supervisor_never_noticed_stops_the_run_before_the_bowl_chec
     assert caught.value.reason == "estop" and len(desk.arm.sent) == sent["before"]
 
 
-class SlowModel:
-    """A model that answers only when the test lets it."""
-
-    marker = "the real client"
-
-    def __init__(self):
-        self.answer, self.calls = threading.Event(), []
-
-    def chat(self, role, messages, **kw):
-        self.calls.append((role, kw))
-        self.answer.wait(10.0)
-        return "late answer"
-
-
-@pytest.mark.parametrize("how", ["press", "ctrl_c", "trip"])
-def test_the_wait_for_the_model_ends_as_soon_as_somebody_stops_the_arm(how):
-    model = SlowModel()
-    heard = []
-
-    def does(case):
-        llm = StoppableLLM(model, case.backend)
-        stop = {"press": lambda: press(case.backend), "ctrl_c": case.backend.safety.interrupt,
-                "trip": lambda: case.backend.safety.trip("tracking", "tracking")}[how]  # fmt: skip
-        threading.Timer(0.1, stop).start()
-        try:
-            heard.append(llm.chat("supervisor", [], purpose="supervisor"))
-        except Exception as exc:  # noqa: BLE001 - a supervisor may treat it as "the model failed"
-            heard.append(type(exc).__name__)
-        return SupervisorResult(ok=False, stopped_by="llm error")
-
-    desk = Desk(FAILED, helper=Helper(does))
-    started = time.monotonic()
-    with pytest.raises(SafetyStop) as caught:
-        desk.trial("r", "s", "y")
-    model.answer.set()
-    assert time.monotonic() - started < 3.0, "the run did not wait for the model"
-    assert heard == ["SafetyTrip"] and caught.value.reason == {"press": "estop", "ctrl_c": "sigint", "trip": "tracking"}[how]
-    assert len(desk.arm.sent) == 1 + 3, "nothing moved after the policy"
-
-
-def test_the_stoppable_client_is_the_client_in_every_other_way():
-    arm = Arm()
-
-    class Model:
-        usd_total = 0.5
-
-        def chat(self, role, messages, images=(), purpose="code", max_tokens=None):
-            if purpose == "fail":
-                raise RuntimeError("529 overloaded")
-            return (role, messages, images, purpose, max_tokens)
-
-    llm = StoppableLLM(Model(), arm)
-    assert llm.usd_total == 0.5
-    assert llm.chat("supervisor", ["m"], images=[b"p"], purpose="supervisor", max_tokens=9) == ("supervisor", ["m"], [b"p"], "supervisor", 9)
-    with pytest.raises(RuntimeError, match="529"):
-        llm.chat("supervisor", [], purpose="fail")
-
-
 # --------------------------------------------------------------------------- the success check in between
 def test_the_environment_is_not_asked_while_the_gripper_holds_the_cube_or_before_it_let_go():
     """The way to CHECK opens the gripper and takes the camera away from the cube."""
@@ -927,38 +881,6 @@ def test_an_estop_during_the_takeover_exits_3_with_the_arm_held(rig, capsys):
     assert "held where it stopped" in capsys.readouterr().out
 
 
-def test_an_estop_while_the_model_thinks_ends_the_run_without_waiting_for_the_answer(rig):
-    """Through the client that run_session gives to a supervisor, on the real backend."""
-    rig.llm = SlowModel()
-    marks = {}
-
-    def does(case):
-        llm = rig.make_llm(load(rig))
-        marks["sends"], marks["pose"] = len(rig.follower.sends()), case.backend.read_joints()
-
-        def press_space():
-            press(SimpleNamespace(keys=rig.keys))
-
-        threading.Timer(0.15, press_space).start()
-        llm.chat("supervisor", [{"role": "user", "content": "help"}])
-        raise AssertionError("the answer must not be used")
-
-    rig.helper = Helper(does)
-    started = time.monotonic()
-    assert rig.go(FAILS, ["r", "s", "y"]) == 3
-    rig.llm.answer.set()
-    assert time.monotonic() - started < 20 and len(rig.llm.calls) == 1
-    assert rig.held() and rig.takeovers()[0]["stopped_by"] == "safety stop"
-    after = rig.follower.sends()[marks["sends"] :]
-    assert all(abs(goal[j] - marks["pose"][j]) < 1.0 for goal in after for j in goal), "only the hold, where the arm was"
-
-
-def load(rig):
-    from caap.config import load_config
-
-    return load_config(rig.cfg)
-
-
 def test_ctrl_c_during_the_takeover_rests_the_arm_and_keeps_the_line(rig):
     def does(case):
         rig.backends[-1].safety.interrupt()
@@ -1096,7 +1018,8 @@ def test_the_takeover_keeps_squeezing_what_the_policy_held(rig):
     rig.helper = Helper(does)
     rig.go(grabs, ["r", "s", "n"])
     assert rig.takeovers()[0]["stopped_by"] == "gave up", rig.takeovers()
-    assert commands and max(commands) < 5.0, "still commanded shut"
+    assert commands[-1] <= 1.0, "the move ends commanded shut, not at the opening the cube gives the jaws"
+    assert max(commands) <= 30.5, "and never opens wider than the cube"
 
 
 def test_the_question_fits_the_terminal_and_is_one_line_in_the_log():
@@ -1117,3 +1040,134 @@ def test_the_question_fits_the_terminal_and_is_one_line_in_the_log():
         assert f"[{key}]" in shown, "every key has its chip in the text"
     assert "\n" not in plain_line(OperatorPrompt(keys=keys, message=message), timestamps=False)
     assert isinstance(Factories().make_supervisor, type(None))
+
+
+# ========================================================= the production supervisor with a scripted model
+class SlowModel:
+    """A model that answers only when the test lets it."""
+
+    def __init__(self):
+        self.answer, self.calls = threading.Event(), []
+
+    def chat(self, role, messages, **kw):
+        self.calls.append((role, kw))
+        self.answer.wait(10.0)
+        raise RuntimeError("too late")
+
+
+LOOK_AGAIN = """DIAGNOSIS: the transport was too fast for the arm.
+```python
+s.open_gripper()
+found = s.look(1.5)
+cube = s.detect_cube()
+print(found, cube)
+```"""
+GRASP = """I grasp the cube.
+```python
+x, y, yaw = cube
+p = s.plan([(x, y, 0.07, yaw, 2.5, 0), (x, y, 0.016, yaw, 4.0, 0)])
+print(p.ok, p.ok and s.execute(p))
+s.close_gripper()
+print(s.is_holding())
+```"""
+CARRY = """I carry it to the bowl and let go.
+```python
+bx, by = s.bowl_pose()
+p = s.plan([(x, y, 0.08, yaw, 2.5, 1), (bx, by, 0.08, yaw, 6.0, 1)])
+print(p.ok, p.ok and s.execute(p))
+s.open_gripper()
+```"""
+
+
+@pytest.fixture
+def production(rig, monkeypatch):
+    """`caap real run` with nothing injected but the arm, the keys and the model client."""
+    pytest.importorskip("caap.supervisor")
+    for name in ("NVIDIA_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CAAP_SUPERVISOR", "CAAP_AGENT", "CAAP_FALLBACK"):
+        monkeypatch.setenv(name, "")
+    rig.factories = lambda: Rig.factories(rig)
+    return rig
+
+
+def test_the_llm_supervisor_finishes_the_episode_from_where_the_arm_is(production):
+    from caap.llm import ScriptedLLM
+
+    production.llm = ScriptedLLM([LOOK_AGAIN, GRASP, CARRY])
+    assert production.go(FAILS, ["r", "s", "enter"]) == 1
+    (line,) = production.takeovers()
+    assert line["ok"] and line["stopped_by"] == "task done" and line["turns"] == 3 and line["operator"] is None, line
+    assert line["diagnosis"] == "the transport was too fast for the arm." and line["llm_calls"] == 3
+    assert "Nemotron" in production.messages[1], "the question names the model"
+    assert [c["role"] for c in production.llm.calls] == ["supervisor"] * 3
+    checks = [t["result"] for t in line["turn_log"]]
+    assert not any("moved the arm to look" in r for r in checks), "it only went to look when the cube could be in the bowl"
+    assert production.released() and production.finished()["totals"]["rescued"] == 1
+
+
+def test_an_estop_while_the_model_thinks_ends_the_run_at_once_and_nothing_moves(production):
+    production.llm = SlowModel()
+    marks = {}
+    chat = production.llm.chat
+
+    def thinking(role, messages, **kw):
+        marks["sends"], marks["pose"] = len(production.follower.sends()), production.backends[-1].get_joints()
+
+        def press_space():
+            production.keys.down.add(VK_SPACE)
+            time.sleep(0.05)
+            production.keys.down.discard(VK_SPACE)
+
+        threading.Timer(0.2, press_space).start()
+        return chat(role, messages, **kw)
+
+    production.llm.chat = thinking
+    started = time.monotonic()
+    assert production.go(FAILS, ["r", "s", "y", "r", "y"], trials=2) == 3
+    assert time.monotonic() - started < 9.0, "the run did not wait for the answer"
+    production.llm.answer.set()
+    assert production.asked == [START, ASK] and production.held() and len(production.llm.calls) == 1
+    assert production.takeovers()[0]["stopped_by"] == "safety stop" and production.takeovers()[0]["safety_stop"]
+    after = production.follower.sends()[marks["sends"] :]
+    assert all(abs(goal[j] - marks["pose"][j]) < 1.0 for goal in after for j in goal), "only the hold, where the arm was"
+
+
+@pytest.mark.parametrize("model", ["silent", "broken", "gives up", "chatty"])
+def test_a_model_that_does_not_help_never_blocks_the_next_trial(production, model):
+    from caap.llm import ScriptedLLM
+
+    production.llm = {
+        "silent": SlowModel(),
+        "broken": ScriptedLLM([RuntimeError("529 overloaded")], repeat_last=True),
+        "gives up": ScriptedLLM(["DIAGNOSIS: the cube is gone.\nFAIL: there is no cube"], repeat_last=True),
+        "chatty": ScriptedLLM(["I think the arm should try harder."], repeat_last=True),
+    }[model]
+
+    def typed_elsewhere_then_r():  # a wait for the model that was given up must not watch the keys any more
+        production.keys.down.add(VK_SPACE)
+        time.sleep(0.2)
+        production.keys.down.discard(VK_SPACE)
+        return "r"
+
+    code = production.go(
+        FAILS, ["r", "s", "n", typed_elsewhere_then_r, "n"], trials=2, supervisor_turns=2,
+        supervisor_s=1.0 if model == "silent" else 60.0,
+    )  # fmt: skip
+    if model == "silent":
+        production.llm.answer.set()
+    assert code == 1 and production.asked == [START, ASK, VERDICT, START, ASK], "the next trial came"
+    (line,) = production.takeovers()
+    assert not line["ok"] and line["operator"] == "n" and not line["safety_stop"]
+    assert line["stopped_by"] == {"silent": "time limit", "broken": "llm error", "gives up": "gave up", "chatty": "turn limit"}[model]
+    assert production.released()
+
+
+def test_without_any_key_the_production_supervisor_is_one_warning(production, capsys):
+    production.judge(False)
+    assert production.go(FAILS, ["r", "n"]) == 1
+    out = " ".join(capsys.readouterr().out.split())
+    assert out.count("WITHOUT a supervisor") == 1 and "NEBIUS_API_KEY" in out and production.asked == [START, VERDICT]
+
+
+def test_a_spec_nobody_knows_is_refused_before_the_arm_connects(production, capsys):
+    assert production.go(FAILS, ["r", "n"], supervisor="gpt-99") == 2
+    assert production.backends == [] and "gpt-99" in capsys.readouterr().out
