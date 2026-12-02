@@ -49,6 +49,7 @@ import yaml
 from caap import paths
 from caap.events import Event, Notice
 from caap.exitcodes import Exit
+from caap.perception import Perception
 from caap.safety import ARM_JOINTS, GRIPPER, SafetyConfig, SafetyLayer, SafetyTrip
 from caap.types import JOINTS, Arm, Detection, SafetyStop, SceneInfo
 
@@ -410,6 +411,12 @@ class RealBackend:
         self._camera_objects = dict(camera_objects or {})
         self.camera_error: str | None = None
         """Why the last ``capture()`` gave no frame (None while frames arrive)."""
+        self.detect_note = ""
+        """Why the last ``detect_cube()`` returned None."""
+        self.bowl_note = ""
+        """Why the last ``cube_in_bowl()`` could not tell."""
+        self.bowl_fraction: float | None = None
+        self._perception_cache: Perception | None = None
         self._connect_pause_s = connect_pause_s
         self._install_sigint = install_sigint
         sc = SafetyConfig.from_mapping(self.cfg.so101)
@@ -820,6 +827,13 @@ class RealBackend:
         """Re-read config/camera.yaml and poses.yaml (after a calibration or a teach in this process)."""
         self.cfg.camera = _read_yaml(self.cfg.config_dir / "camera.yaml")
         self.poses = load_poses(self.cfg.config_dir)
+        self._perception_cache = None
+
+    def perception(self) -> Perception:
+        """The detector as camera.yaml configures it (images are loaded on first use)."""
+        if self._perception_cache is None:
+            self._perception_cache = Perception(self.cfg.camera, self.cfg.config_dir)
+        return self._perception_cache
 
     def fixed_spot(self) -> Detection | None:
         """The taught cube spot (``caap calib fixed``) as a Detection with conf 0.5, or None."""
@@ -833,10 +847,10 @@ class RealBackend:
         return Detection(x=x, y=y, yaw_deg=yaw, conf=0.5)
 
     def perception_mode(self) -> str:
-        """``vision`` once the affine pixel -> xy map exists (``calib spots``), else ``fixed`` when a
-        spot was taught (``calib fixed``), else ``none``."""
-        cam = self.cfg.camera
-        if cam.get("affine") is not None or cam.get("homography") is not None:
+        """Which detector is active. ``vision`` only when BOTH ``calib bg`` (the empty-table frame) and
+        ``calib spots`` (the pixel -> table map) are done: a half-calibrated vision path never silently
+        replaces the taught fixed spot. Otherwise ``fixed`` (``calib fixed``), else ``none``."""
+        if not self.perception().missing():
             return "vision"
         return "fixed" if self.fixed_spot() is not None else "none"
 
@@ -846,9 +860,27 @@ class RealBackend:
         if mode == "fixed":
             return "fixed spot (no vision)"
         if mode == "vision":
-            residual = (self.cfg.camera.get("calibration") or {}).get("residual_mm")
-            return "vision" + (f" (affine, residual {float(residual):.1f} mm)" if residual is not None else "")
+            return "vision (" + self.perception().residual_text() + ")"
         return "none (run caap calib fixed, or caap calib bg and caap calib spots)"
+
+    def perception_why(self) -> str:
+        """Why that detector is the active one, in plain words."""
+        per = self.perception()
+        mode = self.perception_mode()
+        if mode == "vision":
+            return "calib bg and calib spots are both done"
+        state = (
+            f"vision needs calib bg ({'done' if per.has_background else 'MISSING'}) and "
+            f"calib spots ({'done' if per.has_homography else 'MISSING'})"
+        )
+        if mode == "fixed":
+            return state + "; the taught fixed spot is used until both exist"
+        return state + ", and no fixed spot is taught (caap calib fixed)"
+
+    def bowl_check_text(self) -> str:
+        if self.perception().has_bowl:
+            return "calibrated"
+        return "not calibrated: run caap calib bg (the bowl check answers False until then)"
 
     def require_taught_poses(self, names: tuple[str, ...] = POSE_NAMES) -> dict[str, Arm]:
         """Re-read poses.yaml and raise HardwareError (exit 2) naming the exact `caap robot teach`
@@ -869,24 +901,77 @@ class RealBackend:
         return round(tcp[0], 4), round(tcp[1], 4)
 
     def detect_cube(self) -> Detection | None:
-        """Cube pose in the base frame (metres). Valid only while the arm is at the taught LOOK pose
-        (within 6 degrees), else None. With no vision calibration it returns the taught fixed spot."""
+        """Cube pose in the base frame (metres), the same contract as the simulation: valid only while
+        the arm is at the taught LOOK pose (within 6 degrees), else None.
+
+        In ``vision`` mode (see ``perception_mode``) a fresh camera frame is searched for the cube and
+        nothing found is None, never the fixed spot. In ``fixed`` mode the taught spot comes back
+        with confidence 0.5."""
+        self.detect_note = ""
         if not self._connected or not self.at_pose("look"):
+            self.detect_note = "the arm is not at the LOOK pose"
             return None
         mode = self.perception_mode()
         if mode == "fixed":
             det = self.fixed_spot()
+        elif mode == "vision":
+            det = self._detect_by_vision()
         else:
-            det = None  # the vision detector is wired in the next step
+            det = None
+            self.detect_note = "no fixed spot and no vision calibration"
         self._last_detection = det
         return det
 
+    def _detect_by_vision(self) -> Detection | None:
+        if not self._camera:
+            self.detect_note = "the camera is not open: connect(camera=True)"
+            return None
+        frame = self.capture_fresh(timeout_s=1.5)
+        if frame is None:
+            self.detect_note = f"no fresh camera frame ({self.camera_error or 'stale'})"
+            return None
+        self.last_look_frame = frame
+        try:
+            det = self.perception().detect(frame)
+        except ValueError as exc:  # a frame of another size than the stored background
+            self.detect_note = str(exc)
+            return None
+        if det is None:
+            self.detect_note = "no cube found in the region of interest"
+        return det
+
     def refine_cube(self, hover_z: float = 0.05) -> Detection | None:
-        """Closed-loop refine is cut: this returns the open-loop estimate from the last detection."""
+        """Closed-loop refine is cut (the camera rides on the arm and sees little from the hover pose):
+        this returns the open-loop estimate from the last ``detect_cube()`` at the LOOK pose."""
         return self._last_detection
 
     def cube_in_bowl(self) -> bool:
-        return False
+        """True if the cube is in the bowl: the camera frame against the empty-bowl frame stored by
+        ``caap calib bg``, inside the bowl polygon. Valid only at the taught CHECK pose; it answers
+        False (and ``bowl_note`` says why) when it cannot tell, never a guess of True."""
+        self.bowl_note = ""
+        if not self._connected or not self._camera or self._readonly:
+            self.bowl_note = "the camera is not open: connect(camera=True)"
+            return False
+        if not self.at_pose("check"):
+            self.bowl_note = "the arm is not at the CHECK pose"
+            return False
+        per = self.perception()
+        if not per.has_bowl:
+            self.bowl_note = "no empty-bowl frame: run caap calib bg"
+            return False
+        frame = self.capture_fresh(timeout_s=1.5)
+        if frame is None:
+            self.bowl_note = f"no fresh camera frame ({self.camera_error or 'stale'})"
+            return False
+        self.last_check_frame = frame
+        try:
+            fraction = per.bowl_fraction(frame)
+        except ValueError as exc:
+            self.bowl_note = str(exc)
+            return False
+        self.bowl_fraction = fraction
+        return bool(fraction is not None and fraction >= per.params.bowl_min_fraction)
 
     def is_holding(self) -> bool:
         """The gripper closed on something: its opening is inside the holding band, it stopped
@@ -920,6 +1005,8 @@ class RealBackend:
             "ok": True,
             "errors": errors,
             "perception": self.perception_text(),
+            "perception_why": self.perception_why(),
+            "bowl_check": self.bowl_check_text(),
             "track_err_deg": round(self.safety.max_track_err_deg, 2),
             "dt_s": round(self.dt, 4),
             "tick": dict(self.tick_stats),
