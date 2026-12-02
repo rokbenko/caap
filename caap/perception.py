@@ -120,7 +120,7 @@ class DetectorParams:
     colour_clean: bool = True
     hsv_sat_min: int = 90
     hsv_val_min: int = 60
-    bowl_min_fraction: float = 0.025
+    bowl_min_fraction: float = 0.02
     """The bowl check says "cube" when a connected change covers at least this much of the bowl polygon."""
 
     @classmethod

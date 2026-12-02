@@ -343,14 +343,17 @@ def test_freedrive_is_gone_and_points_at_teach(arm):
     assert "caap robot teach --name home" in result.output and not arm.backends
 
 
-def test_later_commands_still_say_they_are_not_built(arm):
-    for argv in (["calib", "bg"], ["calib", "spots"]):
-        assert invoke(arm, *argv).exit_code == 2, argv
-    assert not arm.backends
+def test_calibration_commands_check_their_preconditions_before_connecting(arm):
+    for argv in (["calib", "bg", "--yes"], ["calib", "spots"]):
+        assert invoke(arm, *argv).exit_code == 2, argv  # LOOK is not taught in this fresh config
+    assert not arm.follower.log, "nothing was connected"
 
 
 def test_help_lists_the_commands():
     out = runner.invoke(app, ["robot", "--help"]).output
     for name in ("status", "home", "jog", "teach", "look"):
         assert name in out
+    calib = runner.invoke(app, ["calib", "--help"]).output
+    for name in ("bg", "spots", "fixed"):
+        assert name in calib
     assert "freedrive" not in out  # hidden

@@ -964,7 +964,8 @@ def calib_spots(
                 if blob is not None:
                     break
                 out.warn("No cube found in the region of interest. Check that it is on the table inside the camera's view.")
-                _wait_enter(b, kb, "Stopped: nothing saved.")
+                if _attempt < 2:
+                    _wait_enter(b, kb, "Stopped: nothing saved.")
             if blob is None:
                 out.error("Still no cube found. Check `caap robot look`, the region of interest (roi in camera.yaml) and the lighting.")
                 return {"exit_code": int(Exit.FAILED)}

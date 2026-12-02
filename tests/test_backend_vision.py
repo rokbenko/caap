@@ -170,7 +170,7 @@ def test_a_background_of_another_size_is_reported_not_raised(rig, world):
 # ---------------------------------------------------------------------------------- the bowl check
 def _with_cube_in_bowl(scene: Scene) -> np.ndarray:
     frame = scene.frame(None)
-    cv2.rectangle(frame, (300, 220), (350, 270), RED, -1)
+    cv2.rectangle(frame, (280, 200), (360, 280), RED, -1)  # 80 px: about 4 percent of the bowl region
     return frame
 
 
@@ -218,3 +218,54 @@ def test_the_bowl_check_works_in_fixed_spot_mode_too(rig, world):
     backend.move_joints(CHECK)
     world.camera.frame = _with_cube_in_bowl(world.scene)
     assert backend.cube_in_bowl() is True
+
+
+# ------------------------------------------------- the camera decides when it can, the history otherwise
+def test_the_camera_verdict_wins_over_the_grip_history(rig, world):
+    from caap.events import Notice
+
+    events: list = []
+    backend, _ = connect(rig, world, events=events)
+    backend._held_seen = True  # the history says: held, then released over the bowl
+    backend.move_joints(CHECK)
+    world.camera.frame = world.scene.frame(None)  # but the camera sees an empty bowl
+    assert backend.cube_in_bowl() is False
+    assert not [e for e in events if isinstance(e, Notice) and "grip history" in e.message]
+    world.camera.frame = _with_cube_in_bowl(world.scene)
+    assert backend.cube_in_bowl() is True
+
+
+def test_the_history_takes_over_when_the_camera_cannot_tell_and_says_why(rig, world, monkeypatch):
+    from caap.events import Notice
+
+    events: list = []
+    backend, _ = connect(rig, world, events=events)
+    backend._held_seen = True
+    backend._release_xy = (0.22, -0.08)
+    monkeypatch.setattr(type(backend), "taught_bowl_xy", lambda self: (0.22, -0.08))
+    world.camera.stale = True  # the bowl frame exists but the camera has nothing fresh
+    backend.move_joints(CHECK)
+    assert backend.cube_in_bowl() is True, "released over the bowl: the history says yes"
+    assert "no fresh camera frame" in backend.bowl_note
+    said = [e for e in events if isinstance(e, Notice) and "inferred from the grip history" in e.message]
+    assert len(said) == 1 and "no fresh camera frame" in said[0].message
+    backend.cube_in_bowl()
+    assert len([e for e in events if isinstance(e, Notice) and "grip history" in e.message]) == 1, "once"
+
+
+def test_without_an_empty_bowl_frame_the_history_decides(rig, world, monkeypatch):
+    save_yaml_keys(world.cfg / "camera.yaml", {"bowl_background": None, "bowl_roi": None})
+    backend, _ = connect(rig, world)
+    backend._held_seen = True
+    backend._release_xy = (0.22, -0.08)
+    monkeypatch.setattr(type(backend), "taught_bowl_xy", lambda self: (0.22, -0.08))
+    assert backend.cube_in_bowl() is True and "run caap calib bg" in backend.bowl_note
+
+
+def test_the_bowl_threshold_comes_from_camera_yaml(rig, world):
+    save_yaml_keys(world.cfg / "camera.yaml", {"bowl_min_fraction": 0.5})
+    backend, _ = connect(rig, world)
+    backend.move_joints(CHECK)
+    world.camera.frame = _with_cube_in_bowl(world.scene)
+    assert backend.cube_in_bowl() is False, "a cube covers far less than half the bowl region"
+    assert backend.bowl_fraction > 0.01
