@@ -71,7 +71,7 @@ class RealTrialRunner:
                 else "no key was pressed: a person must press r for every real trial"
             )
         # The BEFORE picture: the arm goes to LOOK first (not timed), then the episode clock starts.
-        before = self._look_and_capture()
+        before = self._pose_and_capture("look")
         self.backend.reset(seed=index)
         skills = self.make_skills(self.backend)
         host = self.make_host()
@@ -81,19 +81,24 @@ class RealTrialRunner:
         if result.safety_stop or tele.get("safety_stop"):
             raise self._stop(result.error)
 
-        # The AFTER picture and the deterministic verdict, from the CHECK pose (a short move).
+        # The AFTER picture and the deterministic verdict, both at the CHECK pose (a short move).
+        # The runner takes the arm there itself: Skills.cube_in_bowl() goes back to HOME when it
+        # started there, and from HOME the camera sees neither the bowl nor the cube. The check then
+        # runs on a fresh Skills, which holds where the arm IS (the policy's own Skills would hold
+        # at the policy's last command and pull the arm away from CHECK).
         vision_ok: bool | None = None
-        after = None
         error = result.error
+        after = self._pose_and_capture("check")
+        post = skills
         try:
-            vision_ok = bool(skills.cube_in_bowl())
-            after = _frame(self.backend)
+            post = self.make_skills(self.backend)
+            vision_ok = bool(post.cube_in_bowl())
         except SafetyStop:
             raise
         except Exception as exc:  # the verdict is best effort; the operator still answers below
             error = error or f"bowl check failed: {type(exc).__name__}: {exc}"
         try:
-            skills.go_home()
+            post.go_home()
         except SafetyStop:
             raise
         except Exception as exc:
@@ -151,15 +156,18 @@ class RealTrialRunner:
         )
 
     # ---------------------------------------------------------------------------------- helpers
-    def _look_and_capture(self) -> Any:
+    def _pose_and_capture(self, name: str) -> Any:
+        """Take the arm to a taught pose (LOOK before the policy, CHECK after it) and return the
+        camera frame there, or None: a missing picture is never a reason to stop a trial (the policy
+        looks by itself, and the bowl check moves to CHECK by itself)."""
         try:
-            self.backend.go_to_pose("look")
+            self.backend.go_to_pose(name)
             self._sleep(self.settle_s)
             return _frame(self.backend)
         except SafetyStop:
             raise
         except Exception:
-            return None  # no BEFORE picture is not a reason to stop; the policy looks by itself
+            return None
 
     def _stop(self, error: str | None) -> SafetyStop:
         """The stop that ended the policy: the safety layer's own latched trip when there is one (it
@@ -196,6 +204,11 @@ class RealTrialRunner:
 
 
 def _frame(backend: Any) -> Any:
+    """One camera frame, or None. The real backend retries for a fresh one (a single late frame is
+    not a dead camera); anything with only capture() is asked once."""
+    fresh = _getattr(backend, "capture_fresh", None)
+    if callable(fresh):
+        return fresh()
     capture = _getattr(backend, "capture", None)
     return capture() if callable(capture) else None
 

@@ -447,3 +447,30 @@ def test_the_live_view_is_paused_while_the_operator_is_asked(rig, monkeypatch):
     assert "cube_in_bowl is inferred" in text, "the arm's notice was printed by the renderer, not over it"
     assert (rig.run_dir / "terminal.svg").exists()
     assert rig.kinds()[-1] == "RunFinished" and rig.released()
+
+
+# ------------------------------------------------------------------------- where the pictures are taken
+def test_the_before_picture_is_taken_at_look_and_the_after_picture_at_check(rig):
+    """The judge and the coder get a view of the spawn area before and of the BOWL after: Skills'
+    cube_in_bowl() returns to HOME when it started there, so the runner must not take the AFTER
+    picture once that call is over (from HOME the camera sees neither the bowl nor the cube)."""
+    where = []
+    read_latest = rig.camera.read_latest
+
+    def spy(max_age_ms=500):
+        sends = rig.follower.sends()
+        where.append(sends[-1] if sends else {})
+        return read_latest(max_age_ms)
+
+    rig.camera.read_latest = spy
+    assert rig.run(["r", "y", "q"]) == 0
+    judge = [c for c in rig.llm.calls if c["purpose"] == "judge"]
+    assert len(judge) == 1 and len(judge[0]["images"]) == 2
+
+    def at(pose_name, joints):
+        pose = dict(zip(JOINTS, DEFAULT_POSES[pose_name]))
+        return all(abs(joints.get(j, 1e9) - pose[j]) < 2.0 for j in JOINTS[:5])
+
+    assert at("look", where[0]), "BEFORE: the spawn area"
+    assert at("check", where[-1]), "AFTER: looking into the bowl"
+    assert not at("home", where[-1])

@@ -101,7 +101,7 @@ def test_a_successful_trial_reports_everything():
     assert trial.gripper_at_grasp == 14.0 and trial.recoveries == 1 and trial.self_verdict == "done"
     assert trial.before_png == b"PNG" and trial.after_png == b"PNG"
     assert trial.record.mode == "policy" and trial.record.backend == "real" and trial.record.version == "v3"
-    assert backend.moves == ["look"] and backend.resets == [2], "BEFORE picture first, then the clock starts"
+    assert backend.moves == ["look", "check"] and backend.resets == [2], "BEFORE at LOOK, AFTER at CHECK"
     assert backend.clock_ended == 1 and skills.home_calls == 1
     assert host.calls == [("SRC", 40.0)]
     assert ask.seen[0][0] == ["r", "q"] and "Trial 2/5" in ask.seen[0][1]
