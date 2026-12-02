@@ -1,4 +1,5 @@
-"""Owner: S1 (llm). baseline agent (the live-LLM baseline) and bench (open vs closed coders)."""
+"""Owner: S1 (llm). baseline agent: the live-LLM baseline. (`bench`, the open-vs-closed table, was cut
+by the owner: coders are compared by running `caap run --coder <key>` once per model.)"""
 
 from __future__ import annotations
 
@@ -30,16 +31,3 @@ def baseline_agent(
 
 def register(app: typer.Typer) -> None:
     app.add_typer(baseline_app, name="baseline", rich_help_panel="Policy loop")
-
-    @app.command(rich_help_panel="Policy loop")
-    def bench(
-        ctx: typer.Context,
-        models: Annotated[
-            Optional[str], typer.Option("--models", help="Comma list of registry keys.")
-        ] = None,
-        runs: Annotated[int, typer.Option("--runs", help="Runs per model.")] = 3,
-        budget_usd: Annotated[float, typer.Option("--budget-usd")] = 8.0,
-        workers: Annotated[int, typer.Option("--workers")] = 2,
-    ) -> None:
-        """Same synthesis loop for several coders, sim only. Never touches the arm."""
-        not_built(ctx, "bench", "S1 llm")

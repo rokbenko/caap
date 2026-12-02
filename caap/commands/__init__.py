@@ -23,8 +23,8 @@ def register_all(app: typer.Typer) -> None:
         real_cmds,  # M: real run, registered after robot_cmds so it wins
         sim_cmds,  # S2: sim
         loop_cmds,  # M: run
-        agent_cmds,  # S1: baseline (and the bench stub, to be removed)
-        report_cmds,  # S5: report (and the site stub, to be removed)
+        agent_cmds,  # S1: baseline agent (bench was cut)
+        report_cmds,  # S5: report (site build was cut)
         ui_cmds,  # S5: ui
     ):
         module.register(app)
