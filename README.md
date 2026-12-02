@@ -26,7 +26,7 @@ One sentence in, one Python file out. An LLM writes the file, a simulator tests 
 </div>
 
 > [!IMPORTANT]
-> **Status on 2 December 2026.** Every number on this page was measured in simulation. CaaP has moved the physical arm for the first time today: it drove to the pose from which the camera looks at the table, and took a picture. No policy has run on it yet. This note changes when one has.
+> **Status on 2 December 2026.** Every number on this page was measured in simulation. On the physical arm a frozen policy ran from start to finish for the first time today: the baseline policy, at reduced speed, on an empty table, with no model call and no safety stop. That was a dry run and says nothing about success. No policy written by a model has run on the arm yet. This note changes when one has.
 
 ## The idea
 
