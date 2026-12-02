@@ -47,6 +47,9 @@ FACTS = {  # the only numbers that are not ours, each with its source
 def slim(report: dict[str, Any]) -> dict[str, Any]:
     """What the pages need. The per-episode rows stay in the repository."""
     out = {k: report.get(k) for k in ("generated_at", "task", "synthesis", "policy", "agent", "compare", "models", "supervisor")}
+    path = str((out.get("policy") or {}).get("path") or "")
+    if "runs/" in path:  # never the folder on somebody's machine
+        out["policy"] = {**out["policy"], "path": path[path.index("runs/") :]}
     for part in ("agent", "supervisor"):
         if isinstance(out.get(part), dict):
             out[part] = {k: v for k, v in out[part].items() if k != "rows" or part == "supervisor"}
@@ -86,7 +89,7 @@ def main() -> None:
         assert report["policy"]["real_total"], "this run and its siblings hold no trial on the real arm"
         data["real"] = slim(report)
     text = "window.CAAP = " + json.dumps(data, indent=1, ensure_ascii=False) + ";\n"
-    for bad in ("Users\\", "Users/", ":\\\\", "rok."):
+    for bad in ("Users\\", "Users/", ":\\\\", "C:/", "D:/", "rok."):
         assert bad not in text, f"a local path got into the data: {bad}"
     (ROOT / "site" / "data.js").write_text(text, encoding="utf-8", newline="\n")
     print("site/data.js", len(text) // 1024, "KB", "| supervisor:", bool(data["supervisor"]), "| real arm:", bool(data["real"]))
