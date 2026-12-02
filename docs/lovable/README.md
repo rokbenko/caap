@@ -6,12 +6,12 @@
 |---|---|
 | `/` | the product page (problem first, then proof, models, guardrails, company) |
 | `/run` | the replay viewer (one card per policy version) |
-| `/results` | table A (live agent vs frozen policy) and, only if `report.json` carries a `bench` block, the coder comparison (table B) and the no-model baseline |
+| `/results` | table A (live agent vs frozen policy) and, only if `report.json` carries a `bench` block, the coder comparison (table B) and the no-model baseline. A supervisor card shows only if an episode was taken over |
 | `/slides` | the 7-slide, 5-minute pitch deck with speaker notes, timer and a print view |
 
 Every number on the site is read at runtime from `/data/report.json` (the schema in `caap/report_schema.py`, written by `caap report --json-report`). Until the real run exists it holds the illustrative fixture, and every route says so in an amber banner. At 14:10 you swap in the real file and the real videos (see [CHECKLIST.md](CHECKLIST.md)).
 
-**What shows depends on what the report holds.** With no `agent` there is no comparison A; with no `bench` block there is no table B, no no-model baseline and not a word about other coders or closed models. Slide 5 and form answer D3 follow the same rule. The table is in [COPY.md](COPY.md) section 0.
+**What shows depends on what the report holds.** With no `agent` there is no comparison A; with no `bench` block there is no table B, no no-model baseline and not a word about other coders or closed models. With no `supervisor` block (no episode was taken over) there is no supervisor card. Slide 5 and form answer D3 follow the same rule. The table is in [COPY.md](COPY.md) section 0.
 
 | File | Use |
 |---|---|
@@ -100,6 +100,7 @@ Do A to D in one sitting, publish, and connect GitHub before you go back to the 
 | Lovable says GitHub is "N commits ahead" | Push one more commit (an empty one is fine) to the synced branch |
 | Lovable says the branches "have diverged" | Stop editing on one side; the next sync from GitHub replaces Lovable's version; the project owner can restore Lovable's backup |
 | The page says nothing about the agent comparison | `report.json` has `"agent": null`: run `caap baseline agent` and rebuild the report (CHECKLIST section B, step 1) |
+| The site was built before this pack knew the supervisor | Fix-it F7 |
 
 ## Settled with the owner (2 Dec 2026)
 
@@ -114,7 +115,7 @@ Slide 7 ends with "Ask: short conversations with automation integrators to test 
 
 ## What I could not verify
 
-- How Lovable behaves with these exact prompts (I cannot operate Lovable). The prompts were written against Lovable's documented stack (React, Vite, TypeScript, Tailwind, shadcn/ui), and the code files in them were compiled with TypeScript in strict mode and unit-tested against the fixture, including the cases with no `agent`, no `bench`, only a no-model row, and only open-weights rows.
+- How Lovable behaves with these exact prompts (I cannot operate Lovable). The prompts were written against Lovable's documented stack (React, Vite, TypeScript, Tailwind, shadcn/ui), and the code files in them were compiled with TypeScript in strict mode and unit-tested against the fixture, including the cases with no `agent`, no `bench`, only a no-model row, only open-weights rows, and with and without a `supervisor`.
 - Whether `*.lovable.app` serves deep links such as `/slides` on a fresh load (it should for a single-page app; the incognito test and fix-it F1 cover it).
 - The IFR PDF text (see the facts table in COPY.md); the other two external facts were read at their sources.
-- A real `report.json` with real agent rows: the agent limits on the page (`agent.rows[0].notes.max_turns` and `wall_cap_s`) are read from `caap/agent_loop.py`, which writes them into every agent episode, but I have not seen a real report yet.
+- A real `report.json` with real agent rows: the agent limits on the page (`agent.rows[0].notes.max_turns` and `wall_cap_s`) are read from `caap/agent_loop.py`, which writes them into every agent episode, but I have not seen a real report yet. The same goes for a real `supervisor` block (`caap/report.py`).

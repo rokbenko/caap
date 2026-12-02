@@ -39,6 +39,7 @@ Only one writer: do not prompt Lovable while you do this.
    if (-not $r.agent)   { Write-Warning 'agent is null: no comparison A, no speed multiple on the site' }
    if (-not $r.compare) { Write-Warning 'compare is null: the speed multiple and break-even are hidden' }
    if (-not $r.bench)   { Write-Warning 'bench is null: no table B and no no-model baseline (fine if you ran one coder and did not type seed_policy)' }
+   if (-not $r.supervisor) { Write-Warning 'supervisor is null: no takeover is recorded in this run folder, so the site shows no supervisor card (fine if none was needed)' }
    $r.notes | ForEach-Object { "note: $_" }
    ```
    A warning about a missing section is not an error (the site hides it), but decide whether you are happy to pitch without it. The notes are shown in the site footer, so read them.
@@ -76,7 +77,7 @@ Only one writer: do not prompt Lovable while you do this.
         if ($v -is [pscustomobject]) { Flatten $v $k }
         elseif ($v -is [System.Array]) { for ($i = 0; $i -lt $v.Count; $i++) { if ($v[$i] -is [pscustomobject]) { Flatten $v[$i] "$k[$i]" } else { "$k[$i] = $($v[$i])" } } }
         else { "$k = $v" } } }
-    Flatten $r | Where-Object { $_ -match '^(policy|agent|compare|bench|synthesis)\.(?!versions|rows)' }
+    Flatten $r | Where-Object { $_ -match '^(policy|agent|compare|bench|supervisor|synthesis)\.(?!versions|rows)' }
     ```
 11. **Run list C** in an incognito window on the live address. The amber banner must be gone.
 12. **Then** fill the form from COPY.md section 6 (delete the ONLY IF paragraphs that your data does not support).
@@ -92,14 +93,14 @@ Open a new incognito window (Ctrl+Shift+N) and paste the address. Do not use the
 - [ ] The numbers on `/` and `/results` match `report.json` (spot-check five, step B10).
 - [ ] Both videos show their poster before play. Click play: they play, muted, with controls. Nothing starts by itself.
 - [ ] `/run`: the cards are all there, **Play replay** reveals them one by one, **Show all** restores them.
-- [ ] `/results`: table A renders and the better value of a row is marked; the projection (if any) is labelled "PROJECTION, NOT MEASURED". Table B and the no-model row appear only if the report holds them, and with no table B nothing on any page mentions other coders or closed models.
+- [ ] `/results`: table A renders and the better value of a row is marked; the projection (if any) is labelled "PROJECTION, NOT MEASURED". Table B and the no-model row appear only if the report holds them, and with no table B nothing on any page mentions other coders or closed models. The supervisor card appears only if the report holds `supervisor`.
 - [ ] Open `/slides` **directly in a fresh tab** (a deep link). It must load, not 404. Press reload: still there.
 - [ ] Click once on the slide, then right arrow six times: seven slides, each with its criterion chip. Left arrow goes back. `1` to `7` jump.
 - [ ] `F` goes fullscreen and `Esc` leaves it. `N` shows the notes below the slide, with the times. `T` shows a 5:00 timer; `R` resets it. `V` plays the videos on slide 3. `P` replays the iterations on slide 3. `?` shows the help.
 - [ ] `/slides?s=4` opens slide 4 and keeps it on reload.
-- [ ] Slide 5 rests on what the report holds: table A on the left; table B or the no-model card on the right, or nothing there.
+- [ ] Slide 5 rests on what the report holds: table A on the left; table B or the no-model card on the right, or nothing there. The supervisor row under both sides is there only if the report holds `supervisor`.
 - [ ] `/slides?print=1`, Ctrl+P: the preview shows exactly seven pages, dark background kept, no controls.
-- [ ] `/?data=nulls` and `/?data=seedonly` behave (optional once the real data is in): sections hide with no zeros.
+- [ ] `/?data=nulls` and `/?data=seedonly` behave (optional once the real data is in): sections hide with no zeros. `/results?data=supervisor` shows the supervisor card with dummy values and the amber banner.
 - [ ] No mixed content: the padlock is normal, and DevTools Console shows no red errors and no "mixed content" warnings. In the Network tab every request is same-origin (apart from anything Lovable adds itself; note what it is).
 - [ ] Offline fonts: in DevTools, Network, tick Offline, reload `/slides`: the page and fonts still render (the fonts are bundled).
 - [ ] External links (sources, repository) open in a new tab.
@@ -210,7 +211,7 @@ $r.models | Format-Table key, open_weights, role -AutoSize     # the closed code
 
 ## G. The day's model totals for form answer D2
 
-`{manual.llm_calls}`, `{manual.llm_tokens}` and `{manual.llm_usd}` are the whole day, not one run. This sums every `llm.jsonl` under `runs\` (synthesis, agent baseline, comparison runs). Cross-check the dollars with the Token Factory console usage page.
+`{manual.llm_calls}`, `{manual.llm_tokens}` and `{manual.llm_usd}` are the whole day, not one run. This sums every `llm.jsonl` under `runs\` (synthesis, agent baseline, takeovers, comparison runs). Cross-check the dollars with the Token Factory console usage page.
 
 ```powershell
 Get-ChildItem "$Caap\runs" -Recurse -Filter llm.jsonl | ForEach-Object { Get-Content $_.FullName } | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json } |
