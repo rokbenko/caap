@@ -5,9 +5,10 @@ import pytest
 import yaml
 
 from caap.config import Config, ConfigError, Node, load_config
+from caap.paths import config_dir
 from caap.types import JOINTS
 
-REPO_CONFIG = Path(__file__).resolve().parent.parent / "config"
+REPO_CONFIG = config_dir()  # a copy with nothing taught, see conftest.py
 
 ARM = {
     "shoulder_pan": 1.5,
