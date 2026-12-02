@@ -1,0 +1,32 @@
+# Taught with `caap robot freedrive --name <NAME>` (torque off, hand-guide, press Enter).
+# Degrees in the order of caap.types.JOINTS; the gripper is 0-100. null = not taught yet.
+# 2 Dec: these four were computed from the kinematic model, not jogged. Check each one slowly on the
+# arm (caap robot teach: keys h, l, b, c) before any real run, then delete this note.
+home:
+  shoulder_pan: 0.0
+  shoulder_lift: -60.0
+  elbow_flex: 25.0
+  wrist_flex: 85.0
+  wrist_roll: 0.0
+  gripper: 98.0
+look:    # camera looks down at the spawn box, about 25-30 cm up, gripper open
+  shoulder_pan: -19.0
+  shoulder_lift: -61.0
+  elbow_flex: 22.0
+  wrist_flex: 87.0
+  wrist_roll: 0.0
+  gripper: 98.0
+bowl:    # gripper above the bowl, ready to release
+  shoulder_pan: 38.7
+  shoulder_lift: -21.2
+  elbow_flex: 22.4
+  wrist_flex: 68.8
+  wrist_roll: -46.8
+  gripper: 98.0
+check:   # camera looks into the bowl to verify the cube
+  shoulder_pan: 40.0
+  shoulder_lift: -60.0
+  elbow_flex: 20.0
+  wrist_flex: 86.0
+  wrist_roll: 0.0
+  gripper: 98.0

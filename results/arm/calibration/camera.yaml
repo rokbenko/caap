@@ -1,0 +1,8 @@
+# Written by `caap calib bg` and `caap calib cam`. null = not calibrated yet.
+homography: null       # 3x3, pixel -> table xy (metres, base frame), valid at the LOOK pose
+background: null       # path to the empty-table frame used for background subtraction
+roi: null              # spawn ROI in pixels [u0, v0, u1, v1]
+bowl_roi: null         # bowl polygon in pixels, at the check pose
+jaw_pocket_px: null    # pixel where a cube centred between the jaws appears while hovering
+fixed_cube_xy: [0.2001, 0.0591]
+fixed_cube_yaw_deg: 0.0

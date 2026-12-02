@@ -26,7 +26,7 @@ One sentence in, one Python file out. An LLM writes the file, a simulator tests 
 </div>
 
 > [!IMPORTANT]
-> **Status on 2 December 2026.** Every number on this page was measured in simulation. On the physical arm a frozen policy ran from start to finish for the first time today: the baseline policy, at reduced speed, on an empty table, with no model call and no safety stop. That was a dry run and says nothing about success. No policy written by a model has run on the arm yet. This note changes when one has.
+> **Status on 2 December 2026.** The file Nemotron wrote has worked on the physical arm: [2 of 5 runs](#on-the-physical-arm), with no model call and with its text unchanged. Every other number on this page is from simulation.
 
 ## The idea
 
@@ -349,6 +349,20 @@ The live agent gets the same skills, the same motion checks and a fresh camera p
 | **Claude Sonnet 5.5**, closed, for comparison | live agent | 10 of 10 | 21.1 s | 3.7 | $0.033 | none |
 | | **CaaP policy** | **10 of 10** | **12.3 s** | **0** | **$0** | 1.8 min and $0.16 |
 
+### On the physical arm
+
+The file Nemotron wrote in the simulator went onto a real SO-101 without changing a character. A paper ball and a cut-down coffee cup stood in for the cube and the bowl. The ball lay on one taught spot, so the camera did not have to find it.
+
+| Policy | Written by | Success, every run counted | Time per successful run | Model calls |
+|---|---|---|---|---|
+| [`policy_final.py`](results/simulation/nemotron-reasoning-off/20261202-120222-pick_place_bowl/policy_final.py) | **Nemotron 3.5 Super VL**, reasoning off | **2 of 5** | **15.2 s** | **0** |
+| the baseline | outside the loop | 1 of 6 | 25.3 s | 0 |
+
+- **The first two runs of Nemotron's file failed, most likely because of our arm code.** It picked the ball up, then it was told that the jaws held nothing, because they squash a paper ball flatter than a cube. We lowered that limit, pressed the ball firmer and left the file alone. After that it was 2 of 3.
+- **The baseline went first and paid for the setup.** Its runs include a dry run on an empty table and the runs in which a person set the height of the hand. It moved at 0.3 speed, Nemotron's file at 0.65.
+- **Success is the verdict of the person at the arm.** The automatic check of the bowl had not been calibrated.
+- **It is one object, one spot and a handful of runs.** No live agent has run on the arm, so every comparison with it is simulation. Every run with its record, and the calibration of that table, is in [`results/arm`](results/arm).
+
 ### Open against closed
 
 As a pilot the open model loses. As an author it draws level.
@@ -387,7 +401,7 @@ The supervisor was called 9 times and finished the task 8 times. A takeover took
 
 ### How to read these numbers
 
-- **Simulation only.** No real-arm result exists yet.
+- **Simulation, except where it says physical arm.** The trials on the arm are few, with one object on one spot.
 - **One run per row.** A model writes something different every time, so a second run gives different numbers.
 - **The prompt contains an example.** It shows the file format with a simple attempt at this same task. On its own the example does not pass the 9 of 10 gate, and a test keeps it that way. What the loop adds is the distance from that row to the others. The live agent gets the skill descriptions and no example.
 - **Ten placements are few.** A policy that scores 9 of 10 can be an 80 percent policy, as the second table shows. `caap run --seeds 30` buys a stricter gate for a longer wait.
@@ -556,7 +570,7 @@ caap/
   events.py  ui/  report.py        one event stream, the terminal, the reports
 config/        models, limits, taught poses, camera, the task
 policies/      a baseline policy written outside the loop
-results/       the reports and policies behind the numbers on this page
+results/       the reports and policies behind the numbers on this page, simulation and physical arm
 site/          the product page and the slides, plain HTML with the measured numbers in data.js
 docs/          operator guide, runbook, frozen interfaces
 tests/         more than 1,200 tests. None of them needs a robot, a key or a network
@@ -566,7 +580,7 @@ A new task is a new file in `config/` plus the skills it needs. The loop, the sa
 
 ## Limits
 
-- The real arm is still ahead of us. Expect the simulator to be wrong about friction, lag and light.
+- The trials on the real arm are few. The simulator was wrong about the time the jaws need and about soft objects, and it will be wrong about more.
 - One task, one cube, one bowl in a known place.
 - The camera rides on the arm, so the cube is measured once from above. There is no correction during the approach, and an error of about 5 mm remains.
 - A grasp in the simulator is a geometric test, not a contact simulation.
@@ -576,7 +590,7 @@ A new task is a new file in `config/` plus the skills it needs. The loop, the sa
 
 ## Roadmap
 
-- The same comparison on the physical arm, with the failures next to the successes.
+- The whole comparison on the physical arm, the live agent too, with the camera finding the object.
 - A stricter gate with more placements, and held-out placements in every report.
 - The supervisor's diagnosis as feedback for the next version of the policy, so the same rescue is never needed twice.
 - A vision-language-action model as the supervisor.

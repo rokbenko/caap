@@ -1,0 +1,129 @@
+{
+ "by_author": {
+  "outside the loop": {
+   "success": 1,
+   "trials": 6,
+   "seconds_of_successes": [
+    25.3
+   ]
+  },
+  "Nemotron 3.5 Super VL": {
+   "success": 2,
+   "trials": 5,
+   "seconds_of_successes": []
+  }
+ },
+ "runs": [
+  {
+   "run": "20261202-134159-real-pick_place_bowl",
+   "time": "13:41",
+   "policy": "seed_policy.py",
+   "author": "outside the loop",
+   "speed_scale": 0.3,
+   "trials": 1,
+   "success": 0,
+   "seconds": [
+    22.5
+   ],
+   "stopped": false,
+   "note": "dry run on an empty table, on purpose"
+  },
+  {
+   "run": "20261202-140117-real-pick_place_bowl",
+   "time": "14:01",
+   "policy": "seed_policy_arm.py",
+   "author": "outside the loop",
+   "speed_scale": 0.3,
+   "trials": 1,
+   "success": 0,
+   "seconds": [
+    31.1
+   ],
+   "stopped": false,
+   "note": "the gripper stayed too high, the height was being set"
+  },
+  {
+   "run": "20261202-140414-real-pick_place_bowl",
+   "time": "14:04",
+   "policy": "seed_policy_arm.py",
+   "author": "outside the loop",
+   "speed_scale": 0.3,
+   "trials": 1,
+   "success": 0,
+   "seconds": [],
+   "stopped": true,
+   "note": "stopped by the operator while the height was being set"
+  },
+  {
+   "run": "20261202-140615-real-pick_place_bowl",
+   "time": "14:06",
+   "policy": "seed_policy_arm.py",
+   "author": "outside the loop",
+   "speed_scale": 0.3,
+   "trials": 1,
+   "success": 0,
+   "seconds": [],
+   "stopped": true,
+   "note": "stopped by the operator while the height was being set"
+  },
+  {
+   "run": "20261202-140820-real-pick_place_bowl",
+   "time": "14:08",
+   "policy": "seed_policy_arm.py",
+   "author": "outside the loop",
+   "speed_scale": 0.3,
+   "trials": 1,
+   "success": 0,
+   "seconds": [
+    37.1
+   ],
+   "stopped": false,
+   "note": "final height, missed"
+  },
+  {
+   "run": "20261202-140940-real-pick_place_bowl",
+   "time": "14:09",
+   "policy": "seed_policy_arm.py",
+   "author": "outside the loop",
+   "speed_scale": 0.3,
+   "trials": 1,
+   "success": 1,
+   "seconds": [
+    25.3
+   ],
+   "stopped": false,
+   "note": "final height, the paper ball is in the cup"
+  },
+  {
+   "run": "20261202-141417-real-pick_place_bowl",
+   "time": "14:14",
+   "policy": "20261202-120222-pick_place_bowl/policy_final.py",
+   "author": "Nemotron 3.5 Super VL",
+   "speed_scale": 0.65,
+   "trials": 2,
+   "success": 0,
+   "seconds": [
+    6.8,
+    6.8
+   ],
+   "stopped": false,
+   "note": "picked the ball up, then believed that it held nothing and let go"
+  },
+  {
+   "run": "20261202-141831-real-pick_place_bowl",
+   "time": "14:18",
+   "policy": "20261202-120222-pick_place_bowl/policy_final.py",
+   "author": "Nemotron 3.5 Super VL",
+   "speed_scale": 0.65,
+   "trials": 3,
+   "success": 2,
+   "seconds": [
+    15.2,
+    15.3,
+    7.0
+   ],
+   "stopped": false,
+   "note": "jaw limit lowered, firmer ball: two successes, then the third trial ended at the grasp"
+  }
+ ]
+}

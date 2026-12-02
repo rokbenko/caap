@@ -83,6 +83,7 @@ def main() -> None:
         seconds = ", ".join(f"{s:.1f}" for s in r["seconds"]) or "-"
         lines.append(f"| {r['time']} | [`{r['policy']}`]({r['run']}/policy.py) | {r['author']} | {r['speed_scale']} | {r['success']} of {r['trials']} | {seconds} | {r['note']} |")
     lines += ["", "| Policies | Success in all runs |", "|---|---|"] + [f"| written by {who} | {d['success']} of {d['trials']} |" if who != "outside the loop" else f"| the baseline, written outside the loop | {d['success']} of {d['trials']} |" for who, d in by.items()]
+    lines += ["", "[`calibration`](calibration) holds the poses, the taught spot and the height of the hand these runs were made with, and the text of the baseline. They fit this arm and this table only, so they are not the defaults in `config/`. The comparison with a live agent is simulation only. No live agent has run on the arm."]
     (OUT / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print("\n".join(lines))
 
