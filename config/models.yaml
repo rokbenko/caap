@@ -7,6 +7,7 @@ defaults:
   judge: nemotron_super_vl_nebius
   fast: nemotron_lightning_nebius
   agent: nemotron_super_vl_nebius        # live-agent baseline controller: same model as the coder
+  supervisor: nemotron_super_vl_nebius   # takes over when a frozen policy cannot finish; uses the `agent` reasoning setting
   coder_alt: kimi_k31_pro_nebius         # open-weight fallback coder on Token Factory
   fallback_chain: [nemotron_super_vl_nebius, kimi_k31_pro_nebius, nemotron_super_vl_nvidia]
 
