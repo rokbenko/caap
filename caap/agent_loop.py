@@ -31,7 +31,7 @@ from caap.events import AgentTurn, EpisodeDone, EventBus, Notice, OperatorPrompt
 from caap.llm import encode_image
 from caap.prompts import agent_system, agent_turn_text, extract_snippet
 from caap.records import EpisodeRecord, append_jsonl
-from caap.types import JOINTS, HostResult, LLMResult
+from caap.types import JOINTS, HostResult, LLMResult, SafetyStop
 
 TASK_TEXT = "Pick up the cube and put it in the bowl."
 HISTORY_PAIRS = 3  # (snippet, result) pairs kept in the prompt; older ones and every older image are dropped
@@ -201,14 +201,29 @@ def run_agent_episode(
     max_tokens: int | None = None,
     notes_md: str = "",
     clock: Callable[[], float] = time.monotonic,
+    purpose: str = "agent",
+    system: str | None = None,
+    turn_text: Callable[..., str] = agent_turn_text,
+    succeeded: Callable[[], bool] | None = None,
+    on_reply: Callable[[str], None] | None = None,
+    publish_record: bool = True,
 ) -> EpisodeRecord:
     """Run one episode of the live agent and return its EpisodeRecord(mode="agent").
 
     `host` is a caap.policy_host.PolicyHost (start/exec_snippet/stop), `skills` a fresh Skills for
     this episode and `backend` the RobotBackend it drives. The host is started and stopped here.
     `max_tokens` caps one reply (None: the model's default); a reply is a few lines of code, so a
-    non-reasoning model should not be allowed thousands of tokens."""
-    system = agent_system(task_text, max_turns, wall_cap_s, notes_md)
+    non-reasoning model should not be allowed thousands of tokens.
+
+    The last six parameters are for a supervisor that continues somebody else's episode
+    (caap/supervisor.py). `succeeded` makes it a TAKEOVER: that callable alone decides whether the
+    task is done, it is asked after every turn that moved the arm, this loop does not send the arm
+    home, no snippet starts after the time limit, and a safety stop that execute() reported as
+    False ends the episode at once. `system` and `turn_text` replace the prompts, `purpose` goes to
+    llm.jsonl, `on_reply` sees every raw reply, `publish_record=False` keeps EpisodeDone quiet."""
+    takeover = succeeded is not None
+    if system is None:
+        system = agent_system(task_text, max_turns, wall_cap_s, notes_md)
     prompt_id = hashlib.sha256(system.encode("utf-8")).hexdigest()[:8]
     real = getattr(backend, "name", "sim") == "real"
     totals = _Totals()
@@ -241,19 +256,24 @@ def run_agent_episode(
             images = [image] if image else []
             images_sent += len(images)
             recent = history[-HISTORY_PAIRS:]
-            user = agent_turn_text(
+            user = turn_text(
                 turn, max_turns, elapsed(), wall_cap_s, recent, has_image=bool(images), history_first_turn=turn - len(recent)
             )
             messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
             try:
-                reply = llm.chat(role, messages, images=images, purpose="agent", max_tokens=max_tokens)
+                reply = llm.chat(role, messages, images=images, purpose=purpose, max_tokens=max_tokens)
             except Exception as exc:  # noqa: BLE001 - the LLM layer already retried and walked its chain
                 ended, error = "llm error", f"LLM failure: {_clip(exc, 300)}"
                 break
             totals.add(reply)
+            if on_reply is not None:
+                on_reply(reply.text)
             code, fail_reason = extract_snippet(reply.text)
 
-            if code is None and fail_reason is not None:  # the model gives up: that is its right
+            if takeover and elapsed() >= wall_cap_s:  # the time is up: the arm must not start moving now
+                ended, error = "wall cap", f"wall cap of {wall_cap_s:.0f} s reached while the model was thinking (turn {turn})"
+                shown, result, motion_turn, hr = code or _clip(reply.text, 400), "not run: the time limit was reached", 0.0, None
+            elif code is None and fail_reason is not None:  # the model gives up: that is its right
                 ended, error = "agent gave up", f"agent gave up: {fail_reason}"
                 shown, result, motion_turn = f"FAIL: {fail_reason}", "the agent ended the episode", 0.0
                 hr = None
@@ -266,6 +286,8 @@ def run_agent_episode(
                     hr = host.exec_snippet(code, timeout_s=exec_timeout_s)
                 except Exception as exc:  # noqa: BLE001 - a host bug must not lose the episode
                     hr = HostResult(ok=False, error=f"sandbox error: {type(exc).__name__}: {exc}")
+                if takeover and _telemetry(skills).get("safety_stop"):  # execute() only returns False on a stop
+                    hr.ok, hr.safety_stop = False, True
                 motion_turn = meter.since(before)
                 totals.motion_s += motion_turn
                 new_skill, printed, seen_log = _split_log(hr, skills, seen_log)
@@ -280,13 +302,30 @@ def run_agent_episode(
                 }  # fmt: skip
             )
             publish(AgentTurn(episode=episode, turn=turn, llm_s=reply.latency_s, motion_s=motion_turn, snippet=shown, result=result))
-            if ended == "agent gave up":
+            if ended is not None:  # the model gave up, or the time ran out while it was thinking
                 break
             history.append((shown, result))
 
             if hr is not None and hr.safety_stop:
                 ended, error = "safety stop", "safety stop"
                 break
+            if takeover:
+                if motion_turn <= 0:
+                    continue  # nothing moved, so nothing can have changed
+                before = meter.read()
+                try:
+                    success = bool(succeeded())  # the ENVIRONMENT decides; it may move the arm to look
+                except SafetyStop as stop:
+                    ended, error = "safety stop", f"safety stop: {stop}"
+                except Exception as exc:  # noqa: BLE001 - keep the numbers of this takeover
+                    ended, error = "check failed", f"the success check failed: {type(exc).__name__}: {exc}"
+                totals.motion_s += meter.since(before)
+                if success:
+                    ended = "task done"
+                if ended is not None:
+                    break
+                history[-1] = (shown, result + "\nthe environment checked: the task is not done yet")
+                continue
             if hr is not None and _cube_in_bowl(backend):  # the ENVIRONMENT decides, not the model
                 ended = "cube in bowl"
                 before = meter.read()
@@ -349,7 +388,8 @@ def run_agent_episode(
             "turn_log": turn_log,
         },
     )
-    publish(EpisodeDone(record=record.to_dict()))
+    if publish_record:
+        publish(EpisodeDone(record=record.to_dict()))
     return record
 
 
