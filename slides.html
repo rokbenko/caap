@@ -210,6 +210,14 @@ a.src:hover,.links a:hover{text-decoration:underline;text-underline-offset:5px}
 .bt td.tx,.bt.tx td{font-family:var(--sans);letter-spacing:0;word-spacing:0;white-space:normal}
 .bt td.tx{font-size:36px;line-height:1.2}
 .bt.xl{font-size:68px;margin-top:60px}.bt.xl th,.bt.xl td{padding:36px 30px 40px 0}
+.bt.xs{font-size:36px;margin-top:22px}.bt.xs th,.bt.xs td{padding:11px 28px 13px 0}
+.bt.xs thead th{font-size:25px;padding:0 28px 12px 0}
+.bt.xs tbody th{white-space:nowrap}.bt.xs th small{font-size:24px;margin-top:4px}
+.bt.xs tr.top th,.bt.xs tr.top td{border-top-color:#4A5866}
+.bt.xs td.w{font-family:var(--sans);letter-spacing:0;word-spacing:0}
+.bt.xs b{font-weight:700}
+.bt.xs tr.q th,.bt.xs tr.q td{color:var(--muted)}
+.bt.xs+.arm{font-size:30px;margin-top:20px;margin-bottom:12px;padding:13px 26px 15px;max-width:none}
 .bt.tx{font-size:38px;line-height:1.2;table-layout:fixed;margin-top:22px}
 .bt.tx th,.bt.tx td{padding:17px 30px 20px 0}
 .bt.tx tr.lo th,.bt.tx tr.lo td{font-size:28px;padding-top:15px}
@@ -251,7 +259,7 @@ noscript{position:absolute;left:8vw;top:40vh;font-size:24px}
 
 @media (prefers-reduced-motion:reduce){.slide,.slide.on,.v .pips i{transition:none}}
 
-/* PDF backup: eight landscape pages, no controls */
+/* PDF backup: six landscape pages, no controls */
 @page{size:1920px 1080px;margin:0}
 @media print{
   *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;transition:none!important}
@@ -363,15 +371,20 @@ var slides = [
         <a class="src" target="_blank" rel="noopener" href="https://www.bitkom.org/Presse/Presseinformation/Erstmals-nutzt-Mehrheit-Unternehmen-KI">Bitkom, 14 September 2026, 343 companies</a></div>
     </div></div>` },
 
-  { win: [30, 57], cls: 'sT', chip: CHIPS.problem, html: `
-    <h2 class="h">Steering live, the model you can own<br>is the weaker pilot.</h2>
-    <table class="bt xl"><thead><tr><th>Steering the arm live</th><th>Success</th><th>Time per success</th></tr></thead><tbody>
-      ${L`<tr><th>Claude Sonnet 5.5 <small>closed</small></th><td>${clA}</td><td>${sec(get(cl, 'agent.median_wall_s'))}</td></tr>`}
-      ${L`<tr class="hi"><th>Nemotron 3.5 Super VL <small>open weights</small></th><td>${D.onA}</td><td>${sec(D.wall)}</td></tr>`}
+  { win: [30, 75], cls: 'sT', chip: CHIPS.adv, html: `
+    <h2 class="h">Live LLM against<br><span class="am">the CaaP file Nemotron wrote.</span></h2>
+    <table class="bt xs"><thead><tr><th>Model</th><th>Who decides<br>at run time</th><th>Success</th><th>Time per success</th><th>LLM calls</th><th>LLM cost</th><th>Writing the file,<br>once</th></tr></thead><tbody>
+      <tr class="top"><th rowspan="2">Nemotron 3.5 Super VL <small>default reasoning</small></th><td class="w">live LLM</td><td>6 of 10</td><td>75.4 s</td><td>6.9</td><td>$0.033</td><td>none</td></tr>
+      <tr class="hi"><td class="w">CaaP file</td><td><b>9 of 10</b></td><td><b>17.6 s</b></td><td><b>0</b></td><td>$0</td><td>10.7 min, $0.10</td></tr>
+      <tr class="top"><th rowspan="2">Nemotron 3.5 Super VL <small>reasoning off</small></th><td class="w">live LLM</td><td class="bad">0 of 10</td><td class="bad">no success</td><td>10</td><td>$0.008</td><td>none</td></tr>
+      <tr class="hi"><td class="w">CaaP file</td><td><b>9 of 10</b></td><td><b>13.2 s</b></td><td><b>0</b></td><td>$0</td><td>1.8 min, $0.02</td></tr>
+      <tr class="top q"><th rowspan="2">Claude Sonnet 5.5 <small>closed, for comparison</small></th><td class="w">live LLM</td><td>10 of 10</td><td>21.1 s</td><td>3.7</td><td>$0.033</td><td>none</td></tr>
+      <tr class="q"><td class="w">CaaP file</td><td>10 of 10</td><td>12.3 s</td><td>0</td><td>$0</td><td>1.8 min, $0.16</td></tr>
     </tbody></table>
-    <p class="foot">Simulation, one task, ten episodes, one run per row.${F.amp1 ? ' Apple AMP1, November 2026: ' + esc(F.amp1.value) + ' of an average successful real trial were spent waiting for the model.' : ''}</p>` },
+    <p class="arm"><b>On the physical arm:</b> 3 of 6 runs, 3 of 4 after one adjustment. A paper ball into a cup, 15 s, no model call.</p>
+    <p class="foot">Simulation, one task, ten episodes, one run per row.</p>` },
 
-  { win: [57, 147], cls: 's3', chip: CHIPS.value + ' · ' + CHIPS.demo, html: `
+  { win: [75, 165], cls: 's3', chip: CHIPS.value + ' · ' + CHIPS.demo, html: `
     <h2 class="t">One sentence in. One Python file out.</h2>
     <div class="demo">
       <div class="clip c0"><div class="cap"><b>Steering live</b><span>simulator, recorded today</span></div><video muted playsinline preload="auto" data-k="k0" data-src="media/agent_clip.mp4"></video></div>
@@ -391,26 +404,7 @@ var slides = [
       return '<div class="v ' + (v === last ? 'fin' : v.state === 'accepted' ? 'yes' : 'no') + '"><div class="n">' + v.score + '<span>v' + v.n + '</span></div><div class="pips">' + pips + '</div><em>' + (v === last ? 'final file' : v.state) + '</em></div>';
     }).join('')}</div>` },
 
-  { win: [147, 173], cls: 'sT', chip: CHIPS.adv, html: `
-    <h2 class="h">The same model, used both ways:${L`<br><span class="am">${D.speed} times faster.</span>`}</h2>
-    <table class="bt lg"><thead><tr><th>Nemotron 3.5 Super VL</th><th>Success</th><th>Time per success</th><th>Model calls</th><th>Cost per episode</th></tr></thead><tbody>
-      ${L`<tr><th>Steering live</th><td>${D.onA}</td><td>${sec(D.wall)}</td><td>${dec(get(on, 'agent.calls_per_episode'))}</td><td>${usdOn}</td></tr>`}
-      ${L`<tr class="hi"><th>The file it wrote</th><td>${D.onP}</td><td>${sec(D.time)}</td><td>${D.zero}</td><td>${usd(get(on, 'policy.usd_per_episode'))}</td></tr>`}
-    </tbody></table>
-    ${L`<p class="arm"><b>On the physical arm:</b> ${D.real} runs, 3 of 4 after one adjustment. A paper ball into a cup, 15 s, no model call.</p>`}
-    <p class="foot">${L`Writing the file, once: ${D.onMin} minutes and ${usd(get(on, 'synthesis.usd'))}. `}Simulation, one task, one run per row.</p>` },
-
-  { win: [173, 203], cls: 'sT', chip: CHIPS.adv, html: `
-    <h2 class="h">As a pilot the open model loses.<br><span class="am">As an author it draws level.</span></h2>
-    <table class="bt"><thead><tr><th></th><th>Nemotron 3.5 Super VL<br>open weights</th><th>Claude Sonnet 5.5<br>closed</th></tr></thead><tbody>
-      ${L`<tr><th>As the pilot, steering live</th><td>${D.onA}</td><td>${clA}</td></tr>`}
-      ${L`<tr><th>As the author, the ten placements of the loop</th><td>${D.onP}</td><td>${clP}</td></tr>`}
-      ${L`<tr class="hi"><th>As the author, fifty new placements</th><td>${hOn}</td><td>${hCl}</td></tr>`}
-      ${L`<tr><th>Model calls while the file runs</th><td>${D.zero}</td><td>${int(get(cl, 'policy.llm_calls'))}</td></tr>`}
-    </tbody></table>
-    <p class="foot">Simulation, one task, one run per row.${usdOn && usdOn === usdCl ? ' Per live episode both models cost ' + usdOn + '.' : ''}</p>` },
-
-  { win: [203, 236], cls: 'sT', chip: CHIPS.tech, html: `
+  { win: [165, 208], cls: 'sT', chip: CHIPS.tech, html: `
     <h2 class="h">What leaves the building?</h2>
     <table class="bt tx"><thead><tr><th></th><th>Live agent on a closed API</th><th>CaaP, Nemotron on<br>Nebius Token Factory</th><th>CaaP, Nemotron on<br>your own server</th></tr></thead><tbody>
       <tr><th>While the program is written</th><td>no program exists in advance</td><td>the task, test results and pictures</td><td>nothing</td></tr>
@@ -420,7 +414,7 @@ var slides = [
     </tbody></table>
     <p class="foot">Nemotron 3.5 Super VL is an open-weights model: anyone can download it, change it and use it commercially. NVIDIA lists one RTX PRO 6000 or one H200 as enough for the 4-bit version.</p>` },
 
-  { win: [236, 268], cls: 'sT', chip: CHIPS.resp, html: `
+  { win: [208, 252], cls: 'sT', chip: CHIPS.resp, html: `
     <h2 class="h">It does not improvise. It stops, says why,<br><span class="mg">and a supervisor takes over.</span></h2>
     ${hasSup ? `<table class="bt lg"><thead><tr><th>Fifty new placements</th><th>Success</th><th>Model calls</th></tr></thead><tbody>
       ${L`<tr><th>The file alone</th><td>${of(sup.policy_success, sup.episodes)}</td><td>${D.zero}</td></tr>`}
@@ -433,7 +427,7 @@ var slides = [
     </div>
     <p class="foot">${hasSup ? L`${sup.takeovers} takeovers, ${sup.rescued} rescued, ${usd(sup.usd_per_takeover)} each. ` : ''}The supervisor is the same open model. Simulation, one run.</p>` },
 
-  { win: [268, 300], cls: 's7', chip: CHIPS.problem, html: `
+  { win: [252, 300], cls: 's7', chip: CHIPS.problem, html: `
     <h2 class="t">Written by a model you can own.<br><span class="am">Run with no model at all.</span></h2>
     <div class="cols">
       <div><h3>True today</h3><p>${D.real ? 'One task, built in one day. Physical arm: ' + D.real + ' runs with a file Nemotron wrote. The rest is simulation.' : 'One task, in simulation, built in one day.'}</p></div>
@@ -445,17 +439,18 @@ var slides = [
     <p class="foot">Claude Code wrote the repository, the page and this deck.</p>` }
 ];
 
-/* ---------- speaker notes: first person, about 660 words ---------- */
+/* ---------- speaker notes: first person, one entry per slide ---------- */
 var v1 = vers[0], vPass = vers.filter(function (v) { return v.state === 'accepted'; })[0];
 var NOTES = [
   [ 'This summer I talked to thirty businesses about AI. Every one of them asked me about privacy. Does our data leave the company?',
     'And it is not only my thirty. In Germany, two out of three companies that use AI name data protection as an obstacle, says Bitkom.',
     'I build robots. For a robot, today\'s honest answer is yes. A robot steered live by a cloud model sends a camera picture of your work cell out of the building. On every turn.' ],
-  [ 'And the robot waits. Apple measured it last month.',
-    L`In an average successful trial their robot waited for the model for ${F.amp1 ? esc(F.amp1.value).replace(/ s$/, ' seconds') : null}.`,
-    L`In my simulation Claude Sonnet, a closed model, finished ${clA}.`,
-    L`Nemotron, an open model that a company can host itself, finished ${D.onA} at ${int(D.wall)} seconds each.`,
-    'So the private choice is the weaker pilot. I did not accept that.' ],
+  [ 'This is the whole result in one table. Each model is used two ways, on the same task.',
+    'Nemotron steering live: 6 of 10, 75 seconds per success, about seven calls.',
+    'The file Nemotron wrote: 9 of 10, 17.6 seconds, zero calls.',
+    'With reasoning off the live LLM finishes 0 of 10. Its file still finishes 9 of 10.',
+    'Claude is the closed comparison. All of this is simulation.',
+    'On the physical arm the reasoning-off file worked in 3 of 6 runs, and in 3 of 4 after one adjustment, with no model call.' ],
   [ 'So I changed the model\'s job. It does not steer. It writes. One sentence in, one Python file out. A simulator tests it, the model fixes what failed, and then the file runs alone. This is CaaP, Code as a Policy.',
     '[It plays by itself.]', 'This is a replay of today\'s run. Nemotron, on Nebius Token Factory, writes version one.',
     v1 ? L`It solves ${v1.score}. The simulator says why: too fast.` : '',
@@ -464,17 +459,6 @@ var NOTES = [
     '[Click: the arm.]', 'Now that same file on the real arm, filmed at real speed. A paper ball goes into a coffee cup in fifteen seconds. No model is called. It worked in three of six runs, and in three of four after one adjustment.',
     '[Click: the rescue.]', 'And when it gets stuck? The gripper closes on nothing. The file stops and says so. The supervisor takes over where the arm stopped. It writes a few lines and looks at the result. One move is refused as too fast. It gives that step more time. And it finishes. Four turns, 57 seconds, one and a half cents.',
     '[Click: next slide.]' ],
-  [ 'First baseline: the same model, used both ways.',
-    L`Nemotron steering live: ${D.onA}, ${int(D.wall)} seconds per cube, about seven model calls.`,
-    L`The file it wrote: ${D.onP}, ${dec(D.time)} seconds, ${D.zero} calls.`,
-    L`${D.speed} times faster, because the robot stops waiting.`,
-    'Writing it took eleven minutes and ten cents, once. All of this is simulation, one run per row.',
-    L`On the physical arm this afternoon, with a paper ball and a coffee cup, a file Nemotron wrote worked in ${D.real} runs, and in 3 of 4 after I loosened one limit in my own arm code. It called no model.` ],
-  [ 'Second baseline: open against closed. As a pilot, Nemotron loses.',
-    L`${D.onA} against ${clA}.`,
-    L`As an author inside my loop: ${D.onP} against ${clP} on the training placements.`,
-    L`And on fifty placements no loop has ever seen: ${hOn} against ${hCl}.` + (hOn && hOn === hCl ? ' The same score.' : ''),
-    'One run each, so I claim only this. On this task the tests and the feedback closed the gap. Choosing the model you can own cost no quality.' ],
   [ 'What leaves the building? Live agent on a closed API: a picture, on every turn. CaaP, while the robot works: nothing. The model sees data only while the file is written, or when it gets stuck.',
     'Today that model ran on Nebius Token Factory. But its weights are open. One switch points CaaP at a server in your own building and refuses everything else.',
     'I tested the whole loop with every outside connection blocked. The real model on my own server is next.' ],
@@ -493,7 +477,7 @@ var stage = $('#stage'), notes = $('#notes'), help = $('#help');
 stage.innerHTML = slides.map(function (s, i) {
   return '<section class="slide ' + s.cls + '" aria-label="Slide ' + (i + 1) + '"><p class="chip">' + s.chip + '</p>' + s.html + '<span class="num">' + (i + 1) + ' / ' + slides.length + '</span></section>';
 }).join('') + '<div id="timer" class="ui" hidden></div>';
-help.innerHTML = '<h4>Keys</h4><dl>' + [['→ ↓ Space PageDown', 'next slide, on slide 3 first the two films'], ['← ↑ PageUp', 'previous slide'], ['1 to 8', 'go to a slide'], ['click', 'right edge next, left edge back'], ['V', 'play the films or the time bars on slide 3'],
+help.innerHTML = '<h4>Keys</h4><dl>' + [['→ ↓ Space PageDown', 'next slide, on slide 3 first the two films'], ['← ↑ PageUp', 'previous slide'], ['1 to 6', 'go to a slide'], ['click', 'right edge next, left edge back'], ['V', 'play the films or the time bars on slide 3'],
   ['P', 'play the versions on slide 3'], ['F', 'full screen'], ['N', 'speaker notes'], ['T', 'start the timer, then hide or show it'], ['R', 'timer back to 0:00'], ['?', 'this help']]
   .map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + k[1] + '</dd>'; }).join('') + '</dl>';
 var els = $$('.slide'), cur = -1, calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
