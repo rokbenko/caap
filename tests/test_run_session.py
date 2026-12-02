@@ -80,6 +80,28 @@ def test_params_only_uses_the_seed_policy(env):
     assert sim.calls and "def run(s)" in sim.calls[0][1]
 
 
+def test_the_sim_never_gets_the_poses_taught_on_the_real_arm(tmp_path):
+    """poses.yaml belongs to the real camera mount; the simulator keeps its own HOME/LOOK/CHECK, or its
+    camera would miss the cube the moment the arm is taught."""
+    import shutil
+
+    from robot_fakes import START
+
+    from caap import paths
+    from caap.backend_real import save_pose
+    from caap.config import load_config
+    from caap.events import EventBus
+    from caap.run_session import _default_make_sim
+
+    cdir = tmp_path / "config"
+    shutil.copytree(paths.config_dir(), cdir)
+    for name in ("home", "look", "bowl", "check"):
+        save_pose(name, dict(START, shoulder_pan=17.0), cdir)
+    runner = _default_make_sim(load_config(cdir), tmp_path / "run", EventBus([], threaded=False), 0.5)
+    assert runner.poses == {}
+    assert runner.speed_scale == 0.5
+
+
 def test_exit_codes():
     assert exit_code_for(RunResult(ok=True, run_dir="x")) == 0
     assert exit_code_for(RunResult(ok=False, run_dir="x", stopped_by="estop")) == 3

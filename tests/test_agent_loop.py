@@ -548,12 +548,22 @@ def test_build_real_stack_connects_with_the_camera_and_prompts_the_operator(monk
 
     calls = {}
 
+    class FakeHardwareError(RuntimeError):
+        pass
+
     class FakeReal:
         name = "real"
 
         def __init__(self, **kwargs):
             calls["init"] = kwargs
             self.safety = SimpleNamespace(config=SafetyConfig())
+
+        def require_taught_poses(self):
+            calls["poses_checked_before_connect"] = "connect" not in calls
+            return {}
+
+        def taught_bowl_xy(self):
+            return 0.31, -0.12
 
         def connect(self, **kwargs):
             calls["connect"] = kwargs
@@ -562,10 +572,17 @@ def test_build_real_stack_connects_with_the_camera_and_prompts_the_operator(monk
         def close(self):
             calls["closed"] = True
 
-    monkeypatch.setitem(sys.modules, "caap.backend_real", SimpleNamespace(RealBackend=FakeReal))
+    monkeypatch.setitem(
+        sys.modules, "caap.backend_real", SimpleNamespace(RealBackend=FakeReal, HardwareError=FakeHardwareError)
+    )
+    seen = {}
+    monkeypatch.setattr("caap.skills.Skills", lambda backend, **kw: seen.update(kw) or "skills")
     events, asked = [], []
     bus = EventBus([events.append], threaded=False)
     stack = build_real_stack(0.4, None, bus, ask=lambda text: asked.append(text) or "", episode_timeout_s=180.0)
+    assert calls["poses_checked_before_connect"] is True, "the arm is not energised for a missing pose"
+    assert stack.make_skills() == "skills"
+    assert seen["config"]["scene"]["bowl_xy"] == [0.31, -0.12], "the BOWL pose that was taught, not the sim's"
     assert stack.name == "real" and calls["connect"] == {"camera": True} and calls["init"]["speed_scale"] == 0.4
     assert stack.backend.safety.config.episode_timeout_s == 180.0, "the 40 s CaaP watchdog would trip an agent episode"
     assert calls["timeout_at_connect"] == 180.0, "raised before the backend connects"
@@ -574,6 +591,54 @@ def test_build_real_stack_connects_with_the_camera_and_prompts_the_operator(monk
     assert "episode 2/5" in asked[0] and any(isinstance(e, OperatorPrompt) for e in events)
     stack.close()
     assert calls["closed"]
+
+
+def test_the_real_stack_refuses_before_connecting_when_a_pose_is_not_taught(monkeypatch):
+    from caap.safety import SafetyConfig
+
+    calls = {}
+
+    class FakeHardwareError(RuntimeError):
+        pass
+
+    class FakeReal:
+        def __init__(self, **kwargs):
+            self.safety = SimpleNamespace(config=SafetyConfig())
+
+        def require_taught_poses(self):
+            raise FakeHardwareError("pose(s) not taught yet: look. Teach them first: caap robot teach --name look")
+
+        def connect(self, **kwargs):
+            calls["connect"] = True
+
+    monkeypatch.setitem(
+        sys.modules, "caap.backend_real", SimpleNamespace(RealBackend=FakeReal, HardwareError=FakeHardwareError)
+    )
+    with pytest.raises(StackUnavailable, match="caap robot teach --name look"):
+        build_real_stack(0.5, None, None)
+    assert "connect" not in calls
+
+
+def test_the_sim_stack_does_not_use_the_poses_taught_on_the_real_arm(monkeypatch, tmp_path):
+    import shutil
+
+    from robot_fakes import START
+
+    from caap import paths
+    from caap.backend_real import save_pose
+
+    cdir = tmp_path / "config"
+    shutil.copytree(paths.config_dir(), cdir)
+    for name in ("home", "look", "bowl", "check"):
+        save_pose(name, dict(START, shoulder_pan=17.0), cdir)
+    seen = {}
+    monkeypatch.setattr(
+        "caap.backend_sim.SimBackend",
+        lambda config, poses=None: seen.update(poses=poses) or SimpleNamespace(close=lambda: None),
+    )
+    stack = agent_loop.build_sim_stack(0.5, cdir)
+    stack.close()
+    assert seen["poses"] == {}, "the simulator keeps its own HOME/LOOK/CHECK"
 
 
 def test_a_missing_stack_is_a_clear_error(monkeypatch):

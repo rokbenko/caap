@@ -370,15 +370,16 @@ def build_sim_stack(speed_scale: float = 0.5, config_dir: str | Path | None = No
     """The MuJoCo stack: SimBackend, Skills per episode, PolicyHost. Imports are lazy so a tree
     without the simulation merged fails with a clear message instead of an ImportError at import."""
     try:
-        from caap.backend_sim import SimBackend
+        from caap.backend_sim import SimBackend, sim_poses
         from caap.policy_host import PolicyHost
-        from caap.skills import Skills, load_config, load_poses
+        from caap.skills import Skills, load_config
     except ImportError as exc:
         raise StackUnavailable(
             f"the simulation stack is not available ({exc}); it needs caap/backend_sim.py, "
             "caap/skills.py and caap/policy_host.py from the simulation and sandbox sessions"
         ) from exc
-    config, poses = load_config(config_dir), load_poses(config_dir)
+    config = load_config(config_dir)
+    poses = sim_poses(config)  # NOT config/poses.yaml: those are taught on the real arm's camera mount
     backend = SimBackend(config, poses)
     return Stack(
         name="sim",
@@ -418,7 +419,7 @@ def build_real_stack(
     backend.reset(), and an agent's LLM thinking time counts, so `episode_timeout_s` raises it to
     the agent's wall cap plus a margin. Nothing else about the safety layer is touched."""
     try:
-        from caap.backend_real import RealBackend
+        from caap.backend_real import HardwareError, RealBackend
         from caap.policy_host import PolicyHost
         from caap.skills import Skills, load_config, load_poses
     except ImportError as exc:
@@ -431,8 +432,16 @@ def build_real_stack(
     safety = getattr(backend, "safety", None)
     if episode_timeout_s is not None and safety is not None and hasattr(safety, "config"):
         safety.config = dataclasses.replace(safety.config, episode_timeout_s=float(episode_timeout_s))
+    # File reads only, BEFORE the arm is energised: the real arm needs its taught poses, and the bowl is
+    # wherever the BOWL pose was taught (config/task_*.yaml holds the simulation's bowl position).
+    config, poses = dict(load_config(config_dir)), load_poses(config_dir)
+    try:
+        backend.require_taught_poses()
+        bowl_x, bowl_y = backend.taught_bowl_xy()
+    except HardwareError as exc:
+        raise StackUnavailable(str(exc)) from exc
+    config["scene"] = {**(config.get("scene") or {}), "bowl_xy": [float(bowl_x), float(bowl_y)]}
     backend.connect(camera=True)
-    config, poses = load_config(config_dir), load_poses(config_dir)
 
     def before_episode(index: int, total: int) -> None:
         if bus is not None:
