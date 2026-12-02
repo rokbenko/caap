@@ -620,3 +620,135 @@ class Perception:
         """True or False by the diff against the empty bowl, or None when it was never stored."""
         fraction = self.bowl_fraction(frame)
         return None if fraction is None else fraction >= self.params.bowl_min_fraction
+
+
+# ------------------------------------------------------------------------------------------ annotation
+def _region_points(region: Sequence[Any]) -> np.ndarray:
+    pts = np.asarray(region, dtype=float)
+    if pts.ndim == 1 and pts.size == 4:
+        u0, v0, u1, v1 = (int(round(v)) for v in pts)
+        pts = np.array([[u0, v0], [u1, v0], [u1, v1], [u0, v1]], dtype=float)
+    return np.round(pts).astype(np.int32).reshape(-1, 1, 2)
+
+
+def annotate_frame(
+    frame: np.ndarray,
+    *,
+    roi: Sequence[Any] | None = None,
+    polygon: Sequence[Any] | None = None,
+    blob: Blob | None = None,
+    changed: np.ndarray | None = None,
+    markers: Sequence[tuple[float, float, str]] = (),
+    lines: Sequence[str] = (),
+) -> np.ndarray:
+    """A copy of an RGB frame with what the detector sees drawn on it: the spawn region of interest
+    (yellow), the bowl polygon (cyan), changed pixels (red tint), the detected cube (a green rotated
+    rectangle and a red cross), markers (magenta) and text lines on a dark strip at the top."""
+    import cv2
+
+    img = np.ascontiguousarray(frame, dtype=np.uint8).copy()
+    height, width = img.shape[:2]
+    scale = max(0.5, min(width, height) / 480.0 * 0.6)
+    thick = max(1, int(round(scale * 2)))
+    if changed is not None:
+        tint = img.copy()
+        tint[changed > 0] = (255, 40, 40)
+        img = cv2.addWeighted(tint, 0.5, img, 0.5, 0)
+    if roi is not None:
+        cv2.polylines(img, [_region_points(roi)], True, (255, 220, 0), thick, cv2.LINE_AA)
+    if polygon is not None:
+        cv2.polylines(img, [_region_points(polygon)], True, (0, 220, 255), thick, cv2.LINE_AA)
+    if blob is not None:
+        box = np.round(cv2.boxPoints(blob.rect)).astype(np.int32).reshape(-1, 1, 2)
+        cv2.polylines(img, [box], True, (0, 255, 0), thick, cv2.LINE_AA)
+        cv2.drawMarker(img, (int(round(blob.u)), int(round(blob.v))), (255, 0, 0), cv2.MARKER_CROSS, int(24 * scale) + 8, thick)
+    for u, v, label in markers:
+        cv2.drawMarker(img, (int(round(u)), int(round(v))), (255, 0, 255), cv2.MARKER_DIAMOND, int(24 * scale) + 8, thick)
+        cv2.putText(img, label, (int(u) + 12, int(v) - 8), cv2.FONT_HERSHEY_SIMPLEX, scale * 0.8, (255, 0, 255), thick, cv2.LINE_AA)
+    y = 6
+    for text in lines:
+        (tw, th), baseline = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
+        cv2.rectangle(img, (0, y), (min(width, tw + 16), y + th + baseline + 6), (0, 0, 0), -1)
+        cv2.putText(img, text, (8, y + th + 2), cv2.FONT_HERSHEY_SIMPLEX, scale, (255, 255, 255), thick, cv2.LINE_AA)
+        y += th + baseline + 8
+    return img
+
+
+def bowl_changed_mask(
+    frame: np.ndarray, empty: np.ndarray, polygon: Sequence[Any], params: DetectorParams | None = None
+) -> np.ndarray:
+    """The cleaned changed-pixel mask inside the bowl polygon (what ``bowl_changed_fraction`` counts)."""
+    params = params or DetectorParams()
+    return _clean(diff_mask(frame, empty, params) & region_mask(frame.shape, polygon), params)
+
+
+def annotate_look(
+    frame: np.ndarray,
+    per: "Perception",
+    *,
+    mode_text: str = "",
+    why: str = "",
+    fixed_xy: tuple[float, float] | None = None,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """What the cube detector sees at the LOOK pose: the region of interest, the blob it finds (when an
+    empty-table frame exists) and, with a map, the cube's table position; the taught fixed spot too."""
+    lines = [f"LOOK   detector: {mode_text}" if mode_text else "LOOK"]
+    if why:
+        lines.append(why)
+    blob = detection = None
+    info: dict[str, Any] = {"blob": False}
+    if per.has_background:
+        try:
+            blob = per.find_blob(frame)
+        except ValueError as exc:
+            lines.append(str(exc))
+        if blob is None and len(lines) < 4:
+            lines.append("no cube found in the region of interest")
+        elif blob is not None:
+            info.update(blob=True, u=round(blob.u, 1), v=round(blob.v, 1), area_px=round(blob.area_px), quality=round(blob.quality, 2))
+            if per.H is not None:
+                detection = blob_detection(per.H, blob)
+                info.update(x=detection.x, y=detection.y, yaw_deg=detection.yaw_deg, conf=detection.conf)
+                lines.append(
+                    f"cube x={detection.x:.3f} y={detection.y:.3f} m  yaw={detection.yaw_deg:.0f}  conf={detection.conf:.2f}"
+                    f"  (pixel {blob.u:.0f}, {blob.v:.0f}; {blob.area_px:.0f} px)"
+                )
+            else:
+                lines.append(f"cube at pixel ({blob.u:.0f}, {blob.v:.0f}), {blob.area_px:.0f} px (no map yet: run caap calib spots)")
+    else:
+        lines.append("no empty-table frame: run caap calib bg (the detector cannot run)")
+    markers: list[tuple[float, float, str]] = []
+    if per.H is not None and fixed_xy is not None:
+        u, v = table_to_pixel(per.H, fixed_xy[0], fixed_xy[1])
+        markers.append((u, v, "fixed spot"))
+        info["fixed_spot_px"] = [round(u, 1), round(v, 1)]
+    image = annotate_frame(frame, roi=per.cfg.get("roi"), blob=blob, markers=markers, lines=lines)
+    info["lines"] = lines
+    return image, info
+
+
+def annotate_check(frame: np.ndarray, per: "Perception") -> tuple[np.ndarray, dict[str, Any]]:
+    """What the bowl check sees at the CHECK pose: the bowl polygon, the pixels that changed against
+    the empty bowl (red) and the verdict."""
+    lines = ["CHECK"]
+    polygon = per.cfg.get("bowl_roi")
+    changed = None
+    info: dict[str, Any] = {"calibrated": per.has_bowl}
+    if per.has_bowl:
+        try:
+            empty = per._image("bowl_background")
+            changed = bowl_changed_mask(frame, empty, polygon, per.params)  # type: ignore[arg-type]
+            fraction = bowl_changed_fraction(frame, empty, polygon, per.params)  # type: ignore[arg-type]
+            verdict = fraction >= per.params.bowl_min_fraction
+            info.update(fraction=round(fraction, 4), threshold=per.params.bowl_min_fraction, cube_in_bowl=bool(verdict))
+            lines.append(
+                f"bowl: {fraction * 100:.1f}% of the bowl region changed (cube if {per.params.bowl_min_fraction * 100:.1f}% or more): "
+                + ("CUBE IN BOWL" if verdict else "empty")
+            )
+        except ValueError as exc:
+            lines.append(str(exc))
+    else:
+        lines.append("no empty-bowl frame: run caap calib bg (the bowl check is inferred from the grip history)")
+    image = annotate_frame(frame, polygon=polygon, changed=changed, lines=lines)
+    info["lines"] = lines
+    return image, info

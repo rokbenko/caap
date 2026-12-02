@@ -18,16 +18,25 @@ LeRobot adapter and `caap/safety.py`; the arm is `arm-01` on the port in `CAAP_R
 - **Every command ends at the rest pose** (folded), where the adapter lets go of the servos. After
   an e-stop it stays stiff where it stopped; support it with one hand before the next command,
   because connecting relaxes the servos for a moment.
+- **Commands that move the arm need a terminal.** Without one (a pipe, a script) they refuse, exit 3,
+  before anything connects; `--yes` is the owner's explicit opt-in. Read-only `robot status` and
+  `caap doctor` need no terminal and never move the arm.
 - Defaults: speed scale 0.5 (60 deg/s at most), joints stay 5 deg inside the calibrated travel.
 
 ## First-contact checklist (in this order; stop at the first surprise)
 
-1. **Power on, arm folded at rest, table clear.** `caap doctor` (port and calibration rows).
+1. **Power on, arm folded at rest, table clear.** `caap doctor`: the "Robot and camera" rows are
+   read-only (the port is opened for an instant and closed, the camera for a second; the arm is
+   never connected): adapter pin, serial port present and free, registry entry, calibration file,
+   taught poses, kinematics, the camera frame (size, fps, not black), which detector is active and
+   why, and whether the empty-bowl frame exists. Fix every `fail` before going on.
 2. **`caap robot status`**. Read-only: it writes nothing and does not touch torque. Expect
    `Status OK`, six joints inside their travel, temperatures under 60, `torque: off` if the last
-   session ended at rest, `rest pose: recorded`. The bus lines give the position-read time and the
-   control tick: `dt = 20 ms (50 Hz reachable)` is what the simulation assumes; a slower bus says
-   "NOT 50 Hz" and every motion then takes proportionally longer.
+   session ended at rest, `rest pose: recorded`, and a line like `tcp x=13.5 y=0.9 z=-0.9 cm (x forward,
+   y left, z up of the base)`: the jaw pocket from forward kinematics, so you can hold a ruler to it
+   (`robot teach` prints it too: when ready, on `p` and on save). The bus lines give the
+   position-read time and the control tick: `dt = 20 ms (50 Hz reachable)` is what the simulation
+   assumes; a slower bus says "NOT 50 Hz" and every motion then takes proportionally longer.
 3. **`caap robot jog --joint shoulder_pan --delta 3`**, press Enter. Expect: the arm stiffens, the
    base turns 3 degrees over about a second, then the arm returns to rest. **A positive pan jog must
    turn the arm counter-clockwise seen from above (towards its left). If it turns clockwise, STOP
@@ -48,7 +57,10 @@ LeRobot adapter and `caap/safety.py`; the arm is `arm-01` on the port in `CAAP_R
 7. **`caap robot look`**: goes to LOOK, takes one picture, saves it under `runs/frames/` and prints
    its size and mean brightness. Open the JPEG: the spawn box and the bowl must be in view and the
    image must not be black (a black frame exits 1: wrong `CAAP_CAMERA`, a lens cap, or the camera
-   is still starting). The size should be 1280x720.
+   is still starting). The size should be 1280x720. `caap robot look --annotate` also saves
+   `look-<stamp>-annotated.jpg`: yellow is the spawn region, green the cube the detector found (with
+   its table position), magenta the taught fixed spot. `--pose check --annotate` shows the bowl region
+   (cyan), the pixels that changed against the empty bowl (red) and the verdict.
 
 If something is off: `caap robot status` again; kill stray Python that holds the port
 (`scripts\killpy.ps1`); check `CAAP_ROBOT_PORT` against Device Manager (the COM number changes on replug).
