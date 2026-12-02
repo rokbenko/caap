@@ -1,0 +1,1 @@
+{"mode": "policy", "backend": "real", "success": true, "wall_s": 15.093, "llm_s": 0.0, "motion_s": 14.869, "llm_calls": 0, "tokens_in": 0, "tokens_out": 0, "usd": 0.0, "version": "v0", "model_key": null, "seed": 1, "placement": "trial1", "refusals": ["too_fast@0", "too_fast@0", "too_fast@0"], "recoveries": 0, "error": null, "notes": {}, "supervisor": null}

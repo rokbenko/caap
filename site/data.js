@@ -1,5 +1,5 @@
 window.CAAP = {
- "built": "2026-12-02T14:21+01:00",
+ "built": "2026-12-02T14:24+01:00",
  "repo": "https://github.com/rokbenko/caap",
  "facts": {
   "ifr": {
@@ -999,7 +999,7 @@ window.CAAP = {
   ]
  },
  "real": {
-  "generated_at": "2026-12-02T14:21:38+01:00",
+  "generated_at": "2026-12-02T14:24:26+01:00",
   "task": {
    "name": "pick_place_bowl",
    "text": "Pick up the cube and put it in the bowl.",
@@ -1184,8 +1184,8 @@ window.CAAP = {
    "path": "runs/20261202-120222-pick_place_bowl/policy_final.py",
    "sim_success": 9,
    "sim_total": 10,
-   "real_success": 2,
-   "real_total": 5,
+   "real_success": 3,
+   "real_total": 6,
    "median_time_s": 13.22,
    "first_time_s": 15.42,
    "floor_s": null,

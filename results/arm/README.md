@@ -12,10 +12,11 @@ Every run of `caap real run` on the SO-101 that day, in order, the failed ones t
 | 14:09 | [`seed_policy_arm.py`](20261202-140940-real-pick_place_bowl/policy.py) | outside the loop | 0.3 | 1 of 1 | 25.3 | final height, the paper ball is in the cup |
 | 14:14 | [`20261202-120222-pick_place_bowl/policy_final.py`](20261202-141417-real-pick_place_bowl/policy.py) | Nemotron 3.5 Super VL | 0.65 | 0 of 2 | 6.8, 6.8 | picked the ball up, then believed that it held nothing and let go |
 | 14:18 | [`20261202-120222-pick_place_bowl/policy_final.py`](20261202-141831-real-pick_place_bowl/policy.py) | Nemotron 3.5 Super VL | 0.65 | 2 of 3 | 15.2, 15.3, 7.0 | jaw limit lowered, firmer ball: two successes, then the third trial ended at the grasp |
+| 14:22 | [`20261202-120222-pick_place_bowl/policy_final.py`](20261202-142226-real-pick_place_bowl/policy.py) | Nemotron 3.5 Super VL | 0.65 | 1 of 1 | 15.1 | nothing changed, one more success |
 
 | Policies | Success in all runs |
 |---|---|
 | the baseline, written outside the loop | 1 of 6 |
-| written by Nemotron 3.5 Super VL | 2 of 5 |
+| written by Nemotron 3.5 Super VL | 3 of 6 |
 
 [`calibration`](calibration) holds the poses, the taught spot and the height of the hand these runs were made with, and the text of the baseline. They fit this arm and this table only, so they are not the defaults in `config/`. The comparison with a live agent is simulation only. No live agent has run on the arm.

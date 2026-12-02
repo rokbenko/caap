@@ -24,6 +24,7 @@ NOTES = {
     "20261202-140820": "final height, missed",
     "20261202-140940": "final height, the paper ball is in the cup",
     "20261202-141417": "picked the ball up, then believed that it held nothing and let go",
+    "20261202-142226": "nothing changed, one more success",
     "20261202-141831": "jaw limit lowered, firmer ball: two successes, then the third trial ended at the grasp",
 }
 

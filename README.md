@@ -26,7 +26,7 @@ One sentence in, one Python file out. An LLM writes the file, a simulator tests 
 </div>
 
 > [!IMPORTANT]
-> **Status on 2 December 2026.** The file Nemotron wrote has worked on the physical arm, with no model call and with its text unchanged: [2 of 5 runs, and 2 of 3 after one adjustment in our arm code](#on-the-physical-arm). Every other number on this page is from simulation.
+> **Status on 2 December 2026.** The file Nemotron wrote has worked on the physical arm, with no model call and with its text unchanged: [3 of 6 runs, and 3 of 4 after one adjustment in our arm code](#on-the-physical-arm). Every other number on this page is from simulation.
 
 ## The idea
 
@@ -355,10 +355,10 @@ The file Nemotron wrote in the simulator went onto a real SO-101 without changin
 
 | Policy | Written by | Success, every run counted | Time per successful run | Model calls |
 |---|---|---|---|---|
-| [`policy_final.py`](results/simulation/nemotron-reasoning-off/20261202-120222-pick_place_bowl/policy_final.py) | **Nemotron 3.5 Super VL**, reasoning off | **2 of 5** | **15.2 s** | **0** |
+| [`policy_final.py`](results/simulation/nemotron-reasoning-off/20261202-120222-pick_place_bowl/policy_final.py) | **Nemotron 3.5 Super VL**, reasoning off | **3 of 6** | **15.2 s** | **0** |
 | the baseline | outside the loop | 1 of 6 | 25.3 s | 0 |
 
-- **The first two runs of Nemotron's file failed, most likely because of our arm code.** It picked the ball up, then it was told that the jaws held nothing, because they squash a paper ball flatter than a cube. We lowered that limit, pressed the ball firmer and left the file alone. After that it was 2 of 3.
+- **The first two runs of Nemotron's file failed, most likely because of our arm code.** It picked the ball up, then it was told that the jaws held nothing, because they squash a paper ball flatter than a cube. We lowered that limit, pressed the ball firmer and left the file alone. After that it was 3 of 4.
 - **The baseline went first and paid for the setup.** Its runs include a dry run on an empty table and the runs in which a person set the height of the hand. It moved at 0.3 speed, Nemotron's file at 0.65.
 - **Success is the verdict of the person at the arm.** The automatic check of the bowl had not been calibrated.
 - **It is one object, one spot and a handful of runs.** No live agent has run on the arm, so every comparison with it is simulation. Every run with its record, and the calibration of that table, is in [`results/arm`](results/arm).

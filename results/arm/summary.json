@@ -8,9 +8,11 @@
    ]
   },
   "Nemotron 3.5 Super VL": {
-   "success": 2,
-   "trials": 5,
-   "seconds_of_successes": []
+   "success": 3,
+   "trials": 6,
+   "seconds_of_successes": [
+    15.1
+   ]
   }
  },
  "runs": [
@@ -124,6 +126,20 @@
    ],
    "stopped": false,
    "note": "jaw limit lowered, firmer ball: two successes, then the third trial ended at the grasp"
+  },
+  {
+   "run": "20261202-142226-real-pick_place_bowl",
+   "time": "14:22",
+   "policy": "20261202-120222-pick_place_bowl/policy_final.py",
+   "author": "Nemotron 3.5 Super VL",
+   "speed_scale": 0.65,
+   "trials": 1,
+   "success": 1,
+   "seconds": [
+    15.1
+   ],
+   "stopped": false,
+   "note": "nothing changed, one more success"
   }
  ]
 }
