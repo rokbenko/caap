@@ -444,3 +444,75 @@ def test_extract_sections_after_the_code_and_crlf():
 def test_extract_strips_markdown_from_items():
     _, changes, _ = extract_policy(reply("CHANGES:\n- **Slowed** the `lift` by 20%\n"))
     assert changes == ["Slowed the lift by 20%"]
+
+
+def test_extract_keeps_identifiers_in_bullets():
+    """Regression: every underscore in a bullet used to be stripped (refine_cube -> refinecube),
+    which corrupted the UI, memory/notes.md and, through the notes, the next system prompt."""
+    sections = (
+        "CHANGES:\n"
+        "- `refine_cube` returns None when the cube leaves view; too_fast refusals need more time\n"
+        "- Call `s.move_to(x, y, z)` before `s.close_gripper()`, then check is_holding\n"
+        "LESSONS:\n"
+        "- cube_in_bowl moves the arm to the check pose, so call it last\n"
+    )
+    _, changes, lessons = extract_policy(reply(sections))
+    assert changes == [
+        "refine_cube returns None when the cube leaves view; too_fast refusals need more time",
+        "Call s.move_to(x, y, z) before s.close_gripper(), then check is_holding",
+    ]
+    assert lessons == ["cube_in_bowl moves the arm to the check pose, so call it last"]
+
+
+IDENTIFIERS = ["refine_cube", "cube_in_bowl", "too_fast", "move_to", "is_holding", "go_home", "t_arrive_s", "x_off"]
+STYLES = ["{}", "`{}`", "**{}**", "_{}_", "*{}*", "**{} fix**", "_use {} first_", "See {} now", "`{}` and {}"]
+
+
+@pytest.mark.parametrize("ident", IDENTIFIERS)
+@pytest.mark.parametrize("style", STYLES)
+def test_no_identifier_is_corrupted_by_any_markdown_style(ident, style):
+    bullet = style.replace("{}", ident)
+    _, changes, lessons = extract_policy(reply(f"CHANGES:\n- {bullet}\nLESSONS:\n- {bullet}\n"))
+    for item in (changes[0], lessons[0]):
+        assert ident in item, (bullet, item)
+        assert "*" not in item and "`" not in item, item
+        assert item.count("_") == ident.count("_") * style.count("{}"), f"underscores must survive exactly: {item!r}"
+
+
+def test_inline_text_after_the_header_keeps_its_leading_identifier_markup():
+    for header in ("CHANGES:", "**CHANGES:**", "## CHANGES:", "**CHANGES**:"):
+        _, changes, _ = extract_policy(reply(f"{header} `refine_cube` was refused twice\nLESSONS:\n- x\n"))
+        assert changes == ["refine_cube was refused twice"], header
+    _, changes, _ = extract_policy(reply("**CHANGES:** _use refine_cube_\nLESSONS:\n- x\n"))
+    assert changes == ["use refine_cube"]
+
+
+@pytest.mark.parametrize(
+    "raw, clean",
+    [
+        ("**Slowed the lift**", "Slowed the lift"),
+        ("_use refine_cube first_", "use refine_cube first"),
+        ("**Fix:** lowered the descent", "Fix: lowered the descent"),
+        ("`s.move_to` was refused", "s.move_to was refused"),
+        ("fixed the descent`", "fixed the descent"),
+        ("**bold** and **more**", "bold and more"),
+        ("**cut off bold", "cut off bold"),
+        ("**`refine_cube` first**", "refine_cube first"),
+        # ambiguous markup is left alone rather than guessed at
+        ("_private_ and _other_", "_private_ and _other_"),
+        ("x ** 2 and y ** 3 stay", "x ** 2 and y ** 3 stay"),
+        ("2 * 3 and 4 * 5", "2 * 3 and 4 * 5"),
+        ("__init__ is banned", "__init__ is banned"),
+        ("*a* and *b*", "*a* and *b*"),
+    ],
+)
+def test_emphasis_is_removed_only_where_it_is_markup(raw, clean):
+    _, changes, _ = extract_policy(reply(f"CHANGES:\n- {raw}\nLESSONS:\n- l\n"))
+    assert changes == [clean]
+
+
+def test_fail_reasons_keep_identifiers():
+    assert extract_snippet("FAIL: refine_cube lost the cube") == (None, "refine_cube lost the cube")
+    assert extract_snippet("**FAIL:** `cube_in_bowl` stayed false") == (None, "cube_in_bowl stayed false")
+    assert extract_snippet("**FAIL: no cube in view**") == (None, "no cube in view")
+    assert extract_snippet("FAIL:") == (None, "no reason given")
