@@ -34,7 +34,7 @@ import math
 PARAMS = {
     "hover_z": 0.08,    # m above the cube while approaching
     "grasp_z": 0.015,   # m, tool height when the gripper closes
-    "lift_z": 0.12,     # m, carry height
+    "lift_z": 0.08,     # m, carry height (a higher tip is out of joint range for a cube near the base)
     "t_approach": 1.2,  # s
     "t_descend": 0.8,
     "t_lift": 0.8,
@@ -59,20 +59,28 @@ def go(s, waypoints):
 
 def run(s):
     s.mark("detect")
-    if not s.look():
-        return "failed: no cube in view from the look pose"
-    s.mark("approach")
-    cube = s.refine_cube(PARAMS["hover_z"])
-    if cube is None:
-        return "failed: refine_cube lost the cube"
-    x = cube[0] + PARAMS["x_off"]
-    y = cube[1] + PARAMS["y_off"]
-    yaw = cube[2]
-    s.mark("grasp")
-    if not go(s, [(x, y, PARAMS["grasp_z"], yaw, PARAMS["t_descend"], 0)]):
-        return "failed: descent refused"
-    s.close_gripper(PARAMS["grip_force"])
-    if not s.is_holding():
+    held = False
+    for attempt in range(2):  # the cube estimate is open-loop (about 5 mm off): after a miss, look again once
+        if not s.look():
+            return "failed: no cube in view from the look pose"
+        cube = s.refine_cube(PARAMS["hover_z"])
+        if cube is None:
+            return "failed: refine_cube lost the cube"
+        x = cube[0] + PARAMS["x_off"]
+        y = cube[1] + PARAMS["y_off"]
+        yaw = cube[2]
+        s.mark("approach")
+        if not go(s, [(x, y, PARAMS["hover_z"], yaw, PARAMS["t_approach"], 0)]):
+            return "failed: approach refused"
+        s.mark("grasp")
+        if not go(s, [(x, y, PARAMS["grasp_z"], yaw, PARAMS["t_descend"], 0)]):
+            return "failed: descent refused"
+        s.close_gripper(PARAMS["grip_force"])
+        if s.is_holding():
+            held = True
+            break
+        s.open_gripper()  # closed on nothing: open, then look and detect again
+    if not held:
         return "failed: the gripper closed on nothing"
     s.mark("lift")
     if not go(s, [(x, y, PARAMS["lift_z"], yaw, PARAMS["t_lift"], 1)]):

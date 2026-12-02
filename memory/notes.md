@@ -17,3 +17,5 @@ General, reusable facts about this arm and setup, learned by earlier runs.
 - Opening the gripper during the final descent (grip=0 on the release waypoint) saves time without risking the grasp.
 - Normalizing cube yaw to the smallest equivalent angle prevents wrist joint-limit refusals.
 - Checking is_holding() after close_gripper() confirms the grasp before committing to lift and transport.
+- Simpler repair logic (slow down on too_fast) is more reliable than complex multi-reason repair.
+- Checking is_holding() after close_gripper() confirms the grasp before committing to lift.
