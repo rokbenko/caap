@@ -30,6 +30,14 @@ class EpisodeRecord:
     recoveries: int = 0
     error: str | None = None
     notes: dict[str, Any] = field(default_factory=dict)
+    # A takeover after the policy failed: SupervisorResult.to_dict() plus "trigger" and "reason". `success`
+    # above stays the verdict on the POLICY ALONE, and llm_* / usd above stay 0 for a policy episode.
+    supervisor: dict[str, Any] | None = None
+
+    @property
+    def rescued(self) -> bool:
+        """The policy failed and the supervisor finished the task."""
+        return not self.success and bool(self.supervisor and self.supervisor.get("ok"))
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

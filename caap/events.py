@@ -142,6 +142,29 @@ class AgentTurn(Event):
 
 
 @dataclass(kw_only=True)
+class SupervisorStarted(Event):
+    """The frozen policy could not finish: a supervisor continues the same episode from where the arm is."""
+
+    episode: int
+    trigger: str  # "failed" | "error" | "stuck" | "wrong_result"
+    reason: str  # what the policy said or raised, one line
+    supervisor: str  # display name, e.g. "Nemotron 3.5 Super VL via Nebius Token Factory"
+    max_turns: int = 0
+    max_s: float = 0.0
+
+
+@dataclass(kw_only=True)
+class SupervisorFinished(Event):
+    episode: int
+    ok: bool  # the environment says the task is done
+    turns: int = 0
+    wall_s: float = 0.0
+    usd: float = 0.0
+    diagnosis: str = ""  # why the policy failed, in the supervisor's words
+    stopped_by: str = ""
+
+
+@dataclass(kw_only=True)
 class EpisodeDone(Event):
     record: dict[str, Any]  # EpisodeRecord.to_dict()
 
@@ -186,6 +209,8 @@ EVENT_TYPES: dict[str, type[Event]] = {
         RealTrial,
         SpeedCandidate,
         AgentTurn,
+        SupervisorStarted,
+        SupervisorFinished,
         EpisodeDone,
         BenchProgress,
         Notice,
