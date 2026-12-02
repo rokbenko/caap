@@ -129,7 +129,8 @@ def test_joint_map_round_trip():
 
 
 def test_gripper_speed_is_limited_and_named():
-    x, y, z, yaw = K.fk(LOOK)
-    stay = plan([(x, y, z, yaw, 0.1, 1)], start=LOOK)[0]  # close from 100 to 0 in 0.1 s
+    start, _ = K.ik(0.20, 0.05, 0.07, 0.0, HOME)  # a top-down pose; the arm then stays put
+    x, y, z, yaw = K.fk(start)
+    stay = plan([(x, y, z, yaw, 0.1, 1)], start=start)[0]  # close from 100 to 0 in 0.1 s
     assert stay.reason == "too_fast" and stay.joint == "gripper" and "%/s" in stay.detail
-    assert plan([(x, y, z, yaw, 0.6, 1)], start=LOOK)[0].ok
+    assert plan([(x, y, z, yaw, 0.6, 1)], start=start)[0].ok
