@@ -11,10 +11,10 @@ from rich.console import Console
 
 from caap.events import (
     AgentTurn,
-    EventBus,
     BenchProgress,
     CodeProposed,
     EpisodeDone,
+    EventBus,
     LLMCall,
     Notice,
     OperatorPrompt,
@@ -256,7 +256,7 @@ def test_compare_table_handles_missing_data():
 def test_bench_table_from_the_fixture():
     report = ReportData.load(FIXTURE)
     out = render(c.bench_table(report))
-    for text in ("Nemotron-3.5-Super-VL", "open", "closed", "3/3", "no model (scripted seed)", "8/10"):
+    for text in ("Nemotron 3.5 Super VL", "Claude Sonnet 5.5", "open", "closed", "3/3", "no model (scripted seed)", "8/10"):
         assert text in out, text
     assert max(len(line) for line in out.splitlines()) <= WIDTH
 
