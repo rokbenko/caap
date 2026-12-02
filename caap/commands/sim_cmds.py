@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Optional
 
 import typer
 
@@ -66,6 +66,15 @@ def sim_run(
     policy: Annotated[Path, typer.Argument(help="Policy file to run.")],
     seeds: Annotated[int, typer.Option("--seeds", help="Randomised cube placements.")] = 10,
     render: Annotated[bool, typer.Option("--render", help="Save failure keyframes.")] = False,
+    speed_scale: Annotated[
+        Optional[float],
+        typer.Option(
+            "--speed-scale",
+            min=0.05,
+            max=1.0,
+            help="Validate at the speed scale the real run will use (the arm default is 0.5).",
+        ),
+    ] = None,
     in_process: Annotated[
         bool,
         typer.Option(
@@ -119,6 +128,7 @@ def sim_run(
         bus=bus,
         run_dir=run_dir,
         render=render,
+        speed_scale=speed_scale,
         host_factory=InProcessHost if in_process else None,
         timeout_s=timeout_s,
     )
