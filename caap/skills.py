@@ -465,7 +465,7 @@ class Skills:
     def go_home(self, duration: float = 1.0) -> None:
         """Move to the taught HOME pose with the gripper open."""
         pose = self._pose("home")
-        pose[5] = self._open_pct
+        pose[5] = 100.0  # "with the gripper open"
         self._move_joints(pose, duration, settle_s=0.1)
 
     # ---- checks, recovery, logging -----------------------------------------------------------
