@@ -27,7 +27,7 @@ PARAMS = {
     "retreat_z": 0.10,
     "retreat_s": 0.9,
     "home_s": 1.5,
-    "retries": 1,  # extra grasp attempts after a miss
+    "retries": 2,  # extra grasp attempts after a miss (each re-detects from the LOOK pose)
 }
 
 

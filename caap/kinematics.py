@@ -405,7 +405,14 @@ class Kinematics:
             yaw_goal = float(yaw_deg)
             if yaw_period_deg:
                 yaw_goal = self._pick_yaw(
-                    target, yaw_goal, yaw_prev, real_prev, tilt_deg, limit_lo, limit_hi, yaw_period_deg
+                    target,
+                    yaw_goal,
+                    yaw_prev,
+                    real_prev,
+                    tilt_deg,
+                    limit_lo,
+                    limit_hi,
+                    yaw_period_deg,
                 )
             elif i == 0:
                 yaw_goal = yaw_prev + wrap_deg(yaw_goal - yaw_prev)
@@ -428,8 +435,8 @@ class Kinematics:
                             None,
                             f"IK misses by {err * 1000:.0f} mm near t={t_prev + k * dt:.2f} s "
                             f"(tip target x={p[0]:.3f} y={p[1]:.3f} z={p[2]:.3f}, yaw {yaw_k:.0f}, "
-                            "approach axis held vertical); move the target closer to the base "
-                            "or change the yaw",
+                            f"gripper pitch fixed at {tilt_deg:.0f} deg off vertical); move the "
+                            "target closer to the base or change the yaw",
                         ),
                         None,
                     )
