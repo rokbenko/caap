@@ -292,6 +292,12 @@ def require_taught_poses(
     return {n: have[n] for n in names}  # type: ignore[misc]
 
 
+def gripper_holding(opening: float, goal: float) -> bool:
+    """The jaws are closed on something: commanded shut (goal 25 or less) yet stopped open (between 8
+    and 90) and lagging the command by 4 or more. Both ``is_holding()`` and the release tracker use it."""
+    return goal <= 25.0 and 8.0 < opening < 90.0 and opening - goal >= 4.0
+
+
 def tcp_pose(joints: Mapping[str, float]) -> tuple[float, float, float, float] | None:
     """(x, y, z, yaw_deg) of the gripper tip from joint degrees through caap.kinematics.fk, or None
     when the kinematics cannot be imported (the callers then ask for a typed, ruler-measured xy)."""
@@ -429,6 +435,10 @@ class RealBackend:
         self.last_trip: SafetyTrip | None = None
         self.gripper_at_grasp: float | None = None
         self.xy_offset_cm: tuple[float, float] | None = None
+        self._holding_prev = False  # grip history for cube_in_bowl(): see _track_grip()
+        self._held_seen = False
+        self._release_xy: tuple[float, float] | None = None
+        self._bowl_notice_sent = False
         self.last_look_frame: np.ndarray | None = None
         self.last_check_frame: np.ndarray | None = None
         self._loop: _LoopThread | None = None
@@ -702,6 +712,9 @@ class RealBackend:
         self._last_detection = None
         self.gripper_at_grasp = None
         self.xy_offset_cm = None
+        self._holding_prev = False
+        self._held_seen = False
+        self._release_xy = None
         return SceneInfo(seed=seed, bowl_xy=(float(bowl[0]), float(bowl[1])), spawn_region=tuple(float(v) for v in spawn))  # type: ignore[arg-type]
 
     def get_joints(self) -> Arm:
@@ -753,6 +766,7 @@ class RealBackend:
                     raise self.safety.trip(f"serial: {_one_line(exc)}", "serial") from exc
                 self._obs_t = self._clock()
                 self._deadline = deadline if self._obs_t <= deadline + self.dt else self._obs_t
+                self._track_grip(cmd, self._obs)
         except SafetyTrip as trip:
             self._on_trip(trip)
             raise
@@ -885,8 +899,50 @@ class RealBackend:
         """Closed-loop refine is cut: this returns the open-loop estimate from the last detection."""
         return self._last_detection
 
+    def _track_grip(self, cmd: Mapping[str, float], obs: Mapping[str, float] | None) -> None:
+        """Remember, tick by tick, that an object was held and WHERE the gripper let go of it. There
+        is no bowl camera check, so this history is what ``cube_in_bowl()`` rests on. It never
+        raises: bookkeeping must not break a control tick."""
+        try:
+            if not obs:
+                return
+            opening, goal = float(obs[GRIPPER]), float(cmd[GRIPPER])
+            if gripper_holding(opening, goal):
+                self._held_seen = self._holding_prev = True
+                self._release_xy = None  # still carrying: only the last release counts
+                return
+            if self._holding_prev and goal > 25.0:  # the first tick after the jaws started to open
+                tcp = tcp_pose(obs)
+                self._release_xy = (tcp[0], tcp[1]) if tcp is not None else None
+            self._holding_prev = False
+        except Exception:  # noqa: BLE001
+            pass
+
     def cube_in_bowl(self) -> bool:
-        return False
+        """Is the cube in the bowl? Inferred from the grip history, not seen: True when an object was
+        held and the jaws opened over the taught BOWL (inside the bowl's floor, less the cube's size).
+        A cube that slipped out on the way, or bounced out, is NOT detected; the operator's y/n at
+        the end of every real trial is the verdict that counts."""
+        if not self._bowl_notice_sent:
+            self._bowl_notice_sent = True
+            self._notice(
+                "info",
+                "cube_in_bowl is inferred from the grip history (held, then released over the taught "
+                "bowl): no camera check of the bowl yet. Your y/n verdict decides.",
+            )
+        if not self._held_seen or self._release_xy is None:
+            return False
+        try:
+            bx, by = self.taught_bowl_xy()
+        except HardwareError:
+            return False
+        objects = self.cfg.task.get("objects") or {}
+        cube = float((objects.get("cube") or {}).get("size_m", 0.03))
+        inner = (objects.get("bowl") or {}).get("inner_xy_m") or [0.12, 0.12]
+        half_x = max(float(inner[0]) / 2.0 - cube / 2.0, 0.02)
+        half_y = max(float(inner[1]) / 2.0 - cube / 2.0, 0.02)
+        rx, ry = self._release_xy
+        return abs(rx - bx) <= half_x and abs(ry - by) <= half_y
 
     def is_holding(self) -> bool:
         """The gripper closed on something: its opening is inside the holding band, it stopped
@@ -904,7 +960,7 @@ class RealBackend:
         if not obs or not cmd:
             return False
         opening, goal = obs[GRIPPER], cmd[GRIPPER]
-        holding = goal <= 25.0 and 8.0 < opening < 90.0 and opening - goal >= 4.0
+        holding = gripper_holding(opening, goal)
         if holding:
             self._note_grasp()
         return holding
