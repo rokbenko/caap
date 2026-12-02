@@ -82,9 +82,7 @@ def test_too_fast_plan_is_refused_with_step_and_joint():
 def test_workspace_refusals():
     below, _ = plan([(0.20, 0.05, 0.005, 0.0, 2.0, 0)], start=LOOK)
     assert below.reason == "workspace" and below.step == 0
-    outside, _ = plan(
-        [(0.20, 0.05, 0.07, 0.0, 2.0, 0), (0.60, 0.0, 0.07, 0.0, 4.0, 0)], start=LOOK
-    )
+    outside, _ = plan([(0.20, 0.05, 0.07, 0.0, 2.0, 0), (0.60, 0.0, 0.07, 0.0, 4.0, 0)], start=LOOK)
     assert outside.reason == "workspace" and outside.step == 1
 
 
@@ -128,3 +126,24 @@ def test_joint_map_round_trip():
     real = np.array([10.0, -20.0, 30.0, 40.0, 50.0, 60.0])
     assert jm.to_real(jm.to_sim(real)) == pytest.approx(real)
     assert math.degrees(jm.to_sim(real)[0]) == pytest.approx(-7.0)
+
+
+def test_gripper_speed_is_limited_and_named():
+    start, _ = K.ik(0.20, 0.05, 0.07, 0.0, HOME)  # a top-down pose; the arm then stays put
+    x, y, z, yaw = K.fk(start)
+    stay = plan([(x, y, z, yaw, 0.1, 1)], start=start)[0]  # close from 100 to 0 in 0.1 s
+    assert stay.reason == "too_fast" and stay.joint == "gripper" and "%/s" in stay.detail
+    assert plan([(x, y, z, yaw, 0.6, 1)], start=start)[0].ok
+
+
+def test_yaw_period_picks_the_equivalent_yaw_with_the_least_wrist_roll():
+    wp = [(0.20, 0.05, 0.07, 10.0, 2.0, 0)]
+    literal = plan(wp, start=LOOK)[0]  # the jaws would have to flip by about 170 degrees
+    assert literal.reason == "too_fast" and literal.joint == "wrist_roll"
+    args = (LOOK, LIMITS, 120.0, 0.5, 0.02)
+    res, traj = K.plan_waypoints(wp, *args, workspace=WS, yaw_period_deg=90.0)
+    assert res.ok, res
+    assert abs(traj.q_deg[-1][4] - LOOK[4]) < 60.0
+    # regression: the nearest yaw turn needed a roll of -152.3 degrees, just past the limit
+    far_left = [(0.167, 0.101, 0.07, -26.9, 2.0, 0)]
+    assert K.plan_waypoints(far_left, *args, workspace=WS, yaw_period_deg=90.0)[0].ok

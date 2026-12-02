@@ -26,7 +26,7 @@ from typing import Any, Callable, Iterable, Mapping
 from caap.events import EventBus, SimSeedDone
 from caap.loop_types import SeedOutcome, SuiteSummary
 from caap.records import EpisodeRecord
-from caap.skills import SKILL_NAMES, EpisodeTimeout, Skills, load_config, load_poses
+from caap.skills import SKILL_NAMES, EpisodeTimeout, Skills, load_config
 from caap.types import HostResult, SafetyStop
 
 SUCCESS_FRACTION = 0.9
@@ -46,7 +46,9 @@ class InProcessHost:
 
         errors = check_ast(src, mode="policy")
         if errors:
-            return HostResult(ok=False, error="static check failed", traceback_tail="\n".join(errors))
+            return HostResult(
+                ok=False, error="static check failed", traceback_tail="\n".join(errors)
+            )
         builtins_ns = safe_builtins()
 
         def restricted_import(name: str, *args: Any, **kwargs: Any) -> Any:
@@ -67,7 +69,11 @@ class InProcessHost:
         out = io.StringIO()
         try:
             with contextlib.redirect_stdout(out):
-                ns: dict[str, Any] = {"__builtins__": builtins_ns, "__name__": "policy", "math": math}
+                ns: dict[str, Any] = {
+                    "__builtins__": builtins_ns,
+                    "__name__": "policy",
+                    "math": math,
+                }
                 exec(compile(src, "<policy>", "exec"), ns)
                 run = ns.get("run")
                 if not callable(run):
@@ -83,7 +89,9 @@ class InProcessHost:
             result.error = f"timed out: {exc}"
         except BaseException as exc:  # noqa: BLE001 - the policy is untrusted
             result.error = f"{type(exc).__name__}: {exc}"
-            frames = [f for f in traceback.extract_tb(exc.__traceback__) if f.filename == "<policy>"]
+            frames = [
+                f for f in traceback.extract_tb(exc.__traceback__) if f.filename == "<policy>"
+            ]
             lines = [f"line {f.lineno}, in {f.name}" for f in frames]
             lines.append(result.error)
             result.traceback_tail = "\n".join(lines[-15:])
@@ -110,7 +118,9 @@ def png_bytes(rgb: Any) -> bytes:
 
     def chunk(tag: bytes, data: bytes) -> bytes:
         body = tag + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+        return (
+            struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+        )
 
     header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     return (
@@ -149,13 +159,30 @@ def environment_success(backend: Any, config: Mapping[str, Any]) -> tuple[bool, 
         "gripper_open": gripper >= GRIPPER_OPEN_MIN_PCT or not want.get("gripper_open", True),
         "arm_home": home_dev <= HOME_TOLERANCE_DEG or not want.get("arm_home", True),
     }
+    cube = [round(float(v), 3) for v in truth.get("cube_xyz", [])]
     info = {
         "in_bowl": in_bowl,
         "gripper": round(gripper, 1),
         "home_dev_deg": round(home_dev, 1),
-        "cube_xyz": [round(float(v), 4) for v in truth.get("cube_xyz", [])],
+        "cube_xyz": cube,
     }
-    return all(checks.values()), {**info, "failed_checks": [k for k, v in checks.items() if not v]}
+    reasons = {
+        "cube_in_bowl": f"the cube is not in the bowl (it ended at {cube})",
+        "gripper_open": f"the gripper is not open ({gripper:.0f} of 100)",
+        "arm_home": f"the arm is not home ({home_dev:.0f} deg away; end with go_home())",
+    }
+    failed = [k for k, v in checks.items() if not v]
+    return all(checks.values()), {
+        **info,
+        "failed_checks": failed,
+        "reasons": [reasons[k] for k in failed],
+    }
+
+
+def _sim_poses(cfg: Mapping[str, Any]) -> dict[str, Any]:
+    from caap.backend_sim import sim_poses
+
+    return sim_poses(cfg)
 
 
 def run_episode(
@@ -179,7 +206,7 @@ def run_episode(
     (config watchdogs: 40 s from the first motion) and the host's wall-clock kill.
     frames: pass a dict to receive PNG bytes ("wrist", "overview") when the episode fails."""
     cfg = config if config is not None else load_config()
-    pose_cfg = poses if poses is not None else load_poses()
+    pose_cfg = poses if poses is not None else _sim_poses(cfg)
     scene = backend.reset(seed)
     skills = Skills(
         backend, kinematics, cfg, pose_cfg, speed_scale=speed_scale, episode_timeout_s=timeout_s
@@ -204,9 +231,7 @@ def run_episode(
         if returned != "done":
             error = returned or "the policy returned nothing"
         else:
-            error = "the policy said done but the environment disagrees: " + ", ".join(
-                env["failed_checks"]
-            )
+            error = "the policy returned done but " + "; ".join(env["reasons"])
     marks = dict(result.marks)
     failing = max(marks, key=lambda k: marks[k]) if (not success and marks) else None
     record = EpisodeRecord(
@@ -215,7 +240,9 @@ def run_episode(
         success=success,
         wall_s=float(tele.get("wall_s", 0.0)),
         motion_s=float(tele.get("motion_s", 0.0)),
-        version=None if version is None else (version if isinstance(version, str) else f"v{version}"),
+        version=None
+        if version is None
+        else (version if isinstance(version, str) else f"v{version}"),
         seed=seed,
         placement=f"seed{seed}",
         refusals=list(result.refusals),
@@ -308,7 +335,7 @@ class SimSuiteRunner:
         kinematics: Any = None,
     ) -> None:
         self.cfg = config if config is not None else load_config()
-        self.poses = poses if poses is not None else load_poses()
+        self.poses = poses if poses is not None else _sim_poses(self.cfg)
         self.speed_scale = speed_scale
         self.bus = bus
         self.run_dir = Path(run_dir) if run_dir else None
@@ -383,7 +410,9 @@ class SimSuiteRunner:
                 per_segment.setdefault(name, []).append(dur)
         floors = [r.notes.get("floor_s") for _, r in good if r.notes.get("floor_s")]
         self.last_floor_s = round(statistics.median(floors), 2) if floors else None
-        failed = sorted((o for o in outcomes if not o.ok), key=lambda o: (-severity[o.seed], o.seed))
+        failed = sorted(
+            (o for o in outcomes if not o.ok), key=lambda o: (-severity[o.seed], o.seed)
+        )
         return SuiteSummary(
             version=version,
             success=len(good),
@@ -391,7 +420,8 @@ class SimSuiteRunner:
             median_time_s=round(statistics.median(times), 2) if times else None,
             refusals=refusals,
             segment_medians={
-                name: round(statistics.median(vals), 2) for name, vals in sorted(per_segment.items())
+                name: round(statistics.median(vals), 2)
+                for name, vals in sorted(per_segment.items())
             },
             failures=failed[:4],
             outcomes=outcomes,
@@ -405,3 +435,52 @@ def run_suite(
 ) -> SuiteSummary:
     """Convenience: SimSuiteRunner(**kwargs).run_suite(policy_src, seeds=seeds, version=version)."""
     return SimSuiteRunner(**kwargs).run_suite(policy_src, seeds=seeds, version=version)
+
+
+def record_episode(
+    policy_src: str,
+    seed: int,
+    *,
+    fps: float = 10.0,
+    camera: str = "overview",
+    host: Any = None,
+    timeout_s: float = 40.0,
+    config: Mapping[str, Any] | None = None,
+    poses: Mapping[str, Any] | None = None,
+    speed_scale: float | None = None,
+) -> tuple[HostResult, EpisodeRecord, list[Any]]:
+    """Run one episode on a fresh SimBackend and return its frames (HxWx3 uint8 arrays at `fps`
+    of robot time) next to the usual (HostResult, EpisodeRecord). The list is empty when rendering
+    is unavailable. For the site, the playground and demo clips; encode the frames yourself."""
+    from caap.backend_sim import SimBackend
+
+    cfg = config if config is not None else load_config()
+    pose_cfg = poses if poses is not None else _sim_poses(cfg)
+    backend = SimBackend(cfg, pose_cfg)
+    frames: list[Any] = []
+    every = max(1, round(1.0 / (fps * backend.dt)))
+    ticks = {"n": 0}
+
+    def grab(b: Any) -> None:
+        ticks["n"] += 1
+        if ticks["n"] % every == 1 % every:
+            frame = b.render_camera(camera)
+            if frame is not None:
+                frames.append(frame)
+
+    try:
+        backend.on_tick = grab
+        result, record = run_episode(
+            policy_src,
+            backend,
+            seed,
+            host=host,
+            timeout_s=timeout_s,
+            config=cfg,
+            poses=pose_cfg,
+            version=None,
+            speed_scale=speed_scale,
+        )
+    finally:
+        backend.close()
+    return result, record, frames
