@@ -17,7 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # Real arm: LeRobot (SO-101 follower) and the camera. Lazy-imported, so sim and web never need them.
-real = ["lerobot[feetech]>=0.6.1,<0.8", "opencv-python-headless>=4.8"]
+real = ["lerobot[feetech]>=0.6.1,<0.8", "quackd-lerobot==0.34.0", "opencv-python-headless>=4.8"]
 # Hosted playground (Hugging Face Space) and site tooling.
 web = ["gradio>=4.40", "imageio[ffmpeg]>=2.34", "matplotlib>=3.8"]
 dev = ["pytest>=8.0", "ruff>=0.5"]
@@ -35,6 +35,7 @@ packages = ["caap"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["slow: runs many simulated episodes through the sandbox host (deselect with -m 'not slow')"]
 
 [tool.ruff]
 line-length = 100

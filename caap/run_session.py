@@ -1,0 +1,548 @@
+"""`caap run` and `caap real run`: build the stacks (config, LLM, sim, real arm, renderer) and run.
+
+Library code (caap/orchestrator.py, caap/real_runner.py) never prints; this module is where a command
+line becomes a session. Every stack can be swapped through `Factories`, which is how the tests run the
+whole loop without a robot or an API key. The real arm always goes through
+caap.commands.robot_cmds._run_session, so connect, hold, e-stop and "always leave the arm safe" behave
+the same here as in `caap robot ...`."""
+
+from __future__ import annotations
+
+import inspect
+import re
+import sys
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
+
+from caap import gate, paths
+from caap.config import Config, ConfigError, load_config
+from caap.events import (
+    EventBus,
+    JsonlWriter,
+    PhaseStarted,
+    RealTrial,
+    RunFinished,
+    RunStarted,
+)
+from caap.exitcodes import Exit
+from caap.loop_types import OperatorQuit, RunResult
+from caap.orchestrator import LoopDeps, LoopOptions, parse_deadline, run_loop
+from caap.real_runner import RealTrialRunner, missing_poses
+from caap.types import SafetyStop
+
+PHASES = ("correctness", "real", "speed")
+
+
+@dataclass
+class RunArgs:
+    task: str = "pick_place_bowl"
+    phases: str = "correctness,real,speed"
+    sim_only: bool = False
+    params_only: bool = False
+    coder: str | None = None
+    judge: str | None = None
+    max_iters: int | None = None
+    real_trials: int | None = None
+    speed_iters: int | None = None
+    seeds: int | None = None
+    deadline: str | None = None
+    budget_usd: float | None = None
+    speed_scale: float | None = None
+    yes: bool = False
+
+
+@dataclass
+class Factories:
+    """Seams. A None entry means the production stack."""
+
+    make_llm: Callable[..., Any] | None = None  # (cfg, run_dir, bus) -> LLMClient
+    make_sim: Callable[..., Any] | None = None  # (cfg, run_dir, bus, speed_scale) -> SimRunner
+    make_backend: Callable[..., Any] | None = None  # (opts, out, speed_scale) -> RealBackend
+    make_skills: Callable[..., Any] | None = None  # (cfg, backend) -> (backend -> Skills)
+    make_host: Callable[..., Any] | None = None  # () -> PolicyHost
+    ask: Callable[..., Any] | None = None  # (bus) -> ask(keys, message)
+    now: Callable[[], datetime] = datetime.now
+    notes_path: Path | None = None  # default: memory/notes.md in the repo
+
+
+class StackError(RuntimeError):
+    """A stack could not be built: the message says what to do about it."""
+
+    def __init__(self, message: str, hint: str = "", next_cmd: str = "") -> None:
+        super().__init__(message)
+        self.hint = hint
+        self.next_cmd = next_cmd
+
+
+# ------------------------------------------------------------------------------------- helpers
+def parse_phases(text: str) -> tuple[str, ...]:
+    phases = tuple(p.strip().lower() for p in (text or "").split(",") if p.strip())
+    bad = [p for p in phases if p not in PHASES]
+    if bad or not phases:
+        raise ValueError(f"unknown phase(s) {bad or text!r}: use a comma list of {', '.join(PHASES)}")
+    return phases
+
+
+def exit_code_for(result: RunResult) -> int:
+    if result.ok:
+        return int(Exit.OK)
+    return {"estop": int(Exit.SAFETY), "llm": int(Exit.LLM)}.get(result.stopped_by, int(Exit.FAILED))
+
+
+def task_facts(task: Any) -> str:
+    """Measured scene facts for the system prompt."""
+    objects, scene = task.objects, task.scene
+    parts: list[str] = []
+    cube = (objects.get("cube") or {}) if hasattr(objects, "get") else {}
+    bowl = (objects.get("bowl") or {}) if hasattr(objects, "get") else {}
+    if cube.get("size_m"):
+        parts.append(f"The cube is {float(cube['size_m']) * 100:.1f} cm wide.")
+    if bowl.get("inner_xy_m"):
+        w, d = bowl["inner_xy_m"]
+        parts.append(f"The bowl is {float(w) * 100:.0f} x {float(d) * 100:.0f} cm inside")
+        if bowl.get("wall_h_m"):
+            parts[-1] += f", walls {float(bowl['wall_h_m']) * 100:.0f} cm high"
+        parts[-1] += "."
+    spawn = scene.get("spawn_region") if hasattr(scene, "get") else None
+    if spawn:
+        parts.append(
+            f"The cube starts somewhere in x {spawn[0]:.2f}..{spawn[1]:.2f} m, y {spawn[2]:.2f}..{spawn[3]:.2f} m."
+        )
+    return " ".join(parts)
+
+
+def policy_version(path: Path) -> int:
+    match = re.search(r"policy_v(\d+)", path.name)
+    return int(match.group(1)) if match else 0
+
+
+def _error(console: Any, title: str, cause: str, hint: str = "", next_cmd: str = "") -> None:
+    try:
+        from caap.ui import components as ui
+
+        console.print(ui.error_panel(title, cause, hint, next_cmd))
+    except Exception:
+        console.print(f"error: {title}: {cause}")
+
+
+def _key_missing(cfg: Config, key: str) -> StackError | None:
+    spec = cfg.model(key)
+    if spec.provider == "stub" or cfg.has_key(spec.provider):
+        return None
+    env = cfg.provider(spec.provider).key_env or f"{spec.provider.upper()}_API_KEY"
+    return StackError(
+        f"no API key for {cfg.provider_display(spec.provider)} (needed by {key})",
+        hint=f"put {env}=... in D:\\Development\\caap\\.env (it is git-ignored)",
+        next_cmd=f"caap ping --role coder",
+    )
+
+
+def _default_make_llm(cfg: Config, run_dir: Path, bus: EventBus) -> Any:
+    from caap.llm import LLM
+
+    return LLM(cfg, run_dir=run_dir, bus=bus)
+
+
+def _default_make_sim(cfg: Config, run_dir: Path, bus: EventBus, speed_scale: float | None) -> Any:
+    try:
+        from caap.sim_runner import SimSuiteRunner
+    except ImportError as exc:
+        raise StackError(
+            f"the simulator runner is not available ({exc})",
+            hint="caap/sim_runner.py (SimSuiteRunner) has not been merged yet",
+        ) from exc
+    from caap.skills import load_config as skills_config
+    from caap.skills import load_poses as skills_poses
+
+    wanted = {
+        "config": skills_config(cfg.config_dir),
+        "poses": skills_poses(cfg.config_dir),
+        "speed_scale": speed_scale,
+        "bus": bus,
+        "run_dir": run_dir,
+    }
+    accepted = inspect.signature(SimSuiteRunner).parameters
+    return SimSuiteRunner(**{k: v for k, v in wanted.items() if k in accepted})
+
+
+def _default_make_backend(opts: Any, out: Any, speed_scale: float | None) -> Any:
+    from caap.commands.robot_cmds import _make_backend
+
+    return _make_backend(opts, out, speed_scale=speed_scale)
+
+
+def _default_make_skills(cfg: Config, backend: Any) -> Callable[[Any], Any]:
+    """A fresh Skills per episode over the REAL arm: taught poses only, the bowl from the BOWL pose."""
+    from caap.skills import Skills
+    from caap.skills import load_config as skills_config
+    from caap.skills import load_poses as skills_poses
+
+    config = dict(skills_config(cfg.config_dir))
+    taught_bowl = getattr(backend, "taught_bowl_xy", None)
+    xy = taught_bowl() if callable(taught_bowl) else None
+    if xy:
+        scene = dict(config.get("scene") or {})
+        scene["bowl_xy"] = [float(xy[0]), float(xy[1])]
+        config["scene"] = scene
+    poses = skills_poses(cfg.config_dir)
+    return lambda b: Skills(b, config=config, poses=poses, speed_scale=b.speed_scale)
+
+
+def _default_make_host(cfg: Config) -> Callable[[], Any]:
+    from caap.policy_host import PolicyHost
+
+    timeout = float((cfg.so101.get("watchdogs") or {}).get("episode_timeout_s", 40.0))
+    return lambda: PolicyHost(timeout_s=timeout)
+
+
+def _default_ask(bus: EventBus) -> Callable[..., Any]:
+    from caap.ui.keys import prompt_operator
+
+    return lambda keys, message: prompt_operator(list(keys), message, bus=bus)
+
+
+# ------------------------------------------------------------------------------------ `caap run`
+def execute_run(opts: Any, args: RunArgs, factories: Factories | None = None) -> int:
+    f = factories or Factories()
+    from caap.ui.console import make_console
+
+    console = make_console(opts)
+    try:
+        cfg = load_config(
+            opts.config_dir,
+            overrides={"coder": args.coder, "judge": args.judge},
+            strict=bool(args.coder or args.judge),
+        )
+        task = cfg.task(args.task)
+        phases = parse_phases(args.phases)
+    except (ConfigError, ValueError) as exc:
+        _error(console, "Cannot start the run", str(exc), next_cmd="caap doctor")
+        return int(Exit.USAGE)
+
+    do_real = "real" in phases and not args.sim_only
+    coder_key = cfg.resolve_role("coder")
+    missing_key = None if f.make_llm else _key_missing(cfg, coder_key)
+    if missing_key is not None:
+        _error(console, "Cannot reach the coder model", str(missing_key), missing_key.hint, missing_key.next_cmd)
+        return int(Exit.USAGE)
+    if do_real:
+        absent = missing_poses({name: cfg.pose(name) for name in ("home", "look", "bowl", "check")})
+        if absent:
+            _error(
+                console,
+                "The arm's poses are not taught yet",
+                "missing: " + ", ".join(absent),
+                "the real arm must never fall back to the simulation's default poses",
+                "caap robot teach --name " + absent[0],
+            )
+            return int(Exit.USAGE)
+
+    if do_real and not args.yes and _interactive():
+        import typer
+
+        if not typer.confirm(
+            "The arm will move during this run (trials need you to reset the cube). Start the loop?",
+            default=False,
+        ):
+            console.print("Cancelled: nothing moved.")
+            return int(Exit.OK)
+
+    if not do_real:
+        return _loop(opts, console, cfg, task, args, phases, f, backend=None)
+
+    from caap.commands.robot_cmds import Out, _run_session
+
+    out = Out(opts)
+    try:
+        backend = (f.make_backend or _default_make_backend)(opts, out, args.speed_scale)
+    except StackError as exc:
+        _error(console, "Cannot build the arm stack", str(exc), exc.hint, exc.next_cmd)
+        return int(Exit.USAGE)
+
+    def body(connected: Any) -> dict[str, Any]:
+        code = _loop(opts, console, cfg, task, args, phases, f, backend=connected)
+        return {"exit_code": code}
+
+    return _run_session(out, backend, body, command="run", camera=True)
+
+
+def _loop(
+    opts: Any,
+    console: Any,
+    cfg: Config,
+    task: Any,
+    args: RunArgs,
+    phases: tuple[str, ...],
+    f: Factories,
+    *,
+    backend: Any,
+) -> int:
+    from caap.ui.renderers import make_renderer
+
+    run_dir = paths.new_run_dir(task.name)
+    renderer = make_renderer(opts, console, run_dir=run_dir)
+    writer = JsonlWriter(run_dir / "events.jsonl")
+    bus = EventBus([renderer, writer])
+    code = int(Exit.FAILED)
+    try:
+        try:
+            llm = (f.make_llm or _default_make_llm)(cfg, run_dir, bus)
+            control = cfg.so101.get("control") or {}
+            speed_scale = args.speed_scale or (backend.speed_scale if backend is not None else None)
+            speed_scale = speed_scale or float(control.get("speed_scale", 0.5))
+            sim = (f.make_sim or _default_make_sim)(cfg, run_dir, bus, speed_scale)
+            real = None
+            if backend is not None:
+                make_skills = (f.make_skills or _default_make_skills)(cfg, backend)
+                ask = (f.ask or _default_ask)(bus)
+                judge_key = cfg.resolve_role("judge")
+                judge_ok = _key_missing(cfg, judge_key) is None
+                import caap.prompts as prompts_mod
+
+                real = RealTrialRunner(
+                    backend,
+                    make_skills=make_skills,
+                    make_host=(f.make_host or _default_make_host)(cfg),
+                    ask=ask,
+                    llm=llm if judge_ok else None,
+                    prompts=prompts_mod if judge_ok else None,
+                    task_text=task.text,
+                    judge=judge_ok,
+                )
+        except StackError as exc:
+            _error(console, "Cannot build the run", str(exc), exc.hint, exc.next_cmd)
+            return int(Exit.USAGE)
+
+        import caap.prompts as prompts
+
+        opt = _options(cfg, task, args, phases, speed_scale, f.now())
+        if args.params_only:
+            opt.seed_source = (paths.policies_dir() / "seed_policy.py").read_text(encoding="utf-8")
+        deps = LoopDeps(
+            llm=llm,
+            sim=sim,
+            run_dir=run_dir,
+            bus=bus,
+            prompts=prompts,
+            real=real,
+            notes_path=f.notes_path or paths.repo_root() / "memory" / "notes.md",
+            now=f.now,
+        )
+        try:
+            result = run_loop(opt, deps)
+        except KeyboardInterrupt:
+            return int(Exit.INTERRUPTED)
+        code = exit_code_for(result)
+        _write_report(run_dir)
+        return code
+    finally:
+        bus.close()
+        for closer in (renderer, writer):
+            try:
+                closer.close()
+            except Exception:
+                pass
+
+
+def _options(
+    cfg: Config, task: Any, args: RunArgs, phases: tuple[str, ...], speed_scale: float, now: datetime
+) -> LoopOptions:
+    b = task.budgets
+    seeds = args.seeds or int(b.get("seeds", 10))
+    default_seeds = int(b.get("seeds", 10)) or 10
+    deadline = parse_deadline(args.deadline or b.get("deadline"), now)
+    if deadline is not None and deadline <= now:
+        deadline = None  # a deadline that has already passed would end the run at once
+    control = cfg.so101.get("control") or {}
+    return LoopOptions(
+        task_name=task.name,
+        task_text=task.text,
+        phases=phases,
+        seeds=seeds,
+        max_iters=args.max_iters or int(b.get("max_iters", 8)),
+        real_trials=args.real_trials or int(b.get("real_trials", 5)),
+        speed_iters=args.speed_iters if args.speed_iters is not None else int(b.get("speed_iters", 2)),
+        sim_pass_fraction=float(b.get("sim_pass_correctness", 9)) / default_seeds,
+        speed_pass_fraction=float(b.get("sim_pass_speed", default_seeds)) / default_seeds,
+        budget_usd=args.budget_usd if args.budget_usd is not None else float(b.get("budget_usd", 10.0)),
+        deadline=deadline,
+        sim_only=args.sim_only,
+        params_only=args.params_only,
+        vmax_deg_s=float(control.get("vmax_deg_s", 120.0)),
+        speed_scale=speed_scale,
+        coder_label=cfg.describe_model(cfg.resolve_role("coder")),
+        judge_label=cfg.describe_model(cfg.resolve_role("judge")),
+        provider_label=cfg.model(cfg.resolve_role("coder")).provider,
+        task_facts=task_facts(task),
+    )
+
+
+def _write_report(run_dir: Path) -> None:
+    """report.json for the hand-built site and slides, when the report module is there."""
+    try:
+        from caap.report import build_report
+
+        build_report(run_dir).save(run_dir / "report.json")
+    except Exception:
+        pass
+
+
+def _interactive() -> bool:
+    try:
+        return bool(sys.stdin and sys.stdin.isatty())
+    except Exception:
+        return False
+
+
+# -------------------------------------------------------------------------------- `caap real run`
+def execute_real_run(
+    opts: Any,
+    policy: Path,
+    trials: int,
+    speed_scale: float | None,
+    yes: bool,
+    factories: Factories | None = None,
+) -> int:
+    """Run a sim-validated policy on the arm for N trials. No LLM writes anything here."""
+    f = factories or Factories()
+    from caap.ui.console import make_console
+
+    console = make_console(opts)
+    try:
+        src = policy.read_text(encoding="utf-8")
+    except OSError as exc:
+        _error(console, "Cannot read the policy", str(exc))
+        return int(Exit.USAGE)
+    if not gate.is_validated(src):
+        _error(
+            console,
+            "This policy has not passed the sim gate",
+            "the exact text of the file must have scored 90% or better in simulation",
+            "the real arm only runs policies the simulator has validated",
+            f"caap sim run {policy} --seeds 10",
+        )
+        return int(Exit.SAFETY)
+    try:
+        cfg = load_config(opts.config_dir)
+        task = cfg.task(None)
+    except ConfigError as exc:
+        _error(console, "Cannot start", str(exc), next_cmd="caap doctor")
+        return int(Exit.USAGE)
+    absent = missing_poses({name: cfg.pose(name) for name in ("home", "look", "bowl", "check")})
+    if absent:
+        _error(
+            console,
+            "The arm's poses are not taught yet",
+            "missing: " + ", ".join(absent),
+            "the real arm must never fall back to the simulation's default poses",
+            "caap robot teach --name " + absent[0],
+        )
+        return int(Exit.USAGE)
+    if not yes and _interactive():
+        import typer
+
+        if not typer.confirm(f"The arm will move for {trials} trial(s). Start?", default=False):
+            console.print("Cancelled: nothing moved.")
+            return int(Exit.OK)
+
+    from caap.commands.robot_cmds import Out, _run_session
+
+    out = Out(opts)
+    backend = (f.make_backend or _default_make_backend)(opts, out, speed_scale)
+
+    def body(connected: Any) -> dict[str, Any]:
+        return {"exit_code": _real_trials(opts, console, cfg, task, policy, src, trials, f, connected)}
+
+    return _run_session(out, backend, body, command="real run", camera=True)
+
+
+def _real_trials(
+    opts: Any, console: Any, cfg: Config, task: Any, policy: Path, src: str, trials: int, f: Factories, backend: Any
+) -> int:
+    from caap.ui.renderers import make_renderer
+
+    run_dir = paths.new_run_dir("real-" + task.name)
+    renderer = make_renderer(opts, console, run_dir=run_dir)
+    writer = JsonlWriter(run_dir / "events.jsonl")
+    bus = EventBus([renderer, writer])
+    version = policy_version(policy)
+    successes = 0
+    stopped = ""
+    try:
+        bus.publish(
+            RunStarted(
+                task=task.name,
+                task_text=task.text,
+                coder="a frozen policy: no LLM calls at run time",
+                budgets={"real_trials": trials, "speed_scale": backend.speed_scale},
+                sim_only=False,
+                run_dir=str(run_dir),
+            )
+        )
+        bus.publish(PhaseStarted(name="real", index=1, total=1))
+        import caap.prompts as prompts_mod
+
+        llm = None
+        judge_ok = _key_missing(cfg, cfg.resolve_role("judge")) is None
+        if judge_ok:
+            llm = (f.make_llm or _default_make_llm)(cfg, run_dir, bus)
+        runner = RealTrialRunner(
+            backend,
+            make_skills=(f.make_skills or _default_make_skills)(cfg, backend),
+            make_host=(f.make_host or _default_make_host)(cfg),
+            ask=(f.ask or _default_ask)(bus),
+            llm=llm,
+            prompts=prompts_mod if judge_ok else None,
+            task_text=task.text,
+            judge=judge_ok,
+        )
+        durations: list[float] = []
+        for index in range(1, trials + 1):
+            try:
+                trial = runner.run_trial(src, version=version, index=index, budget=trials)
+            except OperatorQuit:
+                stopped = "operator"
+                break
+            except SafetyStop:
+                stopped = "estop"
+                break
+            successes += int(trial.success)
+            if trial.success and trial.duration_s:
+                durations.append(trial.duration_s)
+            bus.publish(
+                RealTrial(
+                    version=version,
+                    index=index,
+                    budget=trials,
+                    success=trial.success,
+                    human=trial.human,
+                    vision_ok=trial.vision_ok,
+                    duration_s=trial.duration_s,
+                    track_err_deg=trial.track_err_deg,
+                    xy_offset_cm=trial.xy_offset_cm,
+                    recoveries=trial.recoveries,
+                    segments=dict(trial.segments),
+                )
+            )
+        ok = successes > 0 and not stopped
+        median = sorted(durations)[len(durations) // 2] if durations else None
+        bus.publish(
+            RunFinished(
+                ok=ok,
+                policy_path=str(policy),
+                totals={"real_success": successes, "real_total": trials, "median_time_s": median},
+                message=f"{successes} of {trials} real trials succeeded" + (f" ({stopped})" if stopped else ""),
+            )
+        )
+        if stopped == "estop":
+            return int(Exit.SAFETY)
+        return int(Exit.OK if ok else Exit.FAILED)
+    finally:
+        bus.close()
+        for closer in (renderer, writer):
+            try:
+                closer.close()
+            except Exception:
+                pass

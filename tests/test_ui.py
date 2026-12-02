@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -11,10 +12,10 @@ from rich.console import Console
 
 from caap.events import (
     AgentTurn,
-    EventBus,
     BenchProgress,
     CodeProposed,
     EpisodeDone,
+    EventBus,
     LLMCall,
     Notice,
     OperatorPrompt,
@@ -256,7 +257,7 @@ def test_compare_table_handles_missing_data():
 def test_bench_table_from_the_fixture():
     report = ReportData.load(FIXTURE)
     out = render(c.bench_table(report))
-    for text in ("Nemotron-3.5-Super-VL", "open", "closed", "3/3", "no model (scripted seed)", "8/10"):
+    for text in ("Nemotron 3.5 Super VL", "Claude Sonnet 5.5", "open", "closed", "3/3", "no model (scripted seed)", "8/10"):
         assert text in out, text
     assert max(len(line) for line in out.splitlines()) <= WIDTH
 
@@ -264,7 +265,7 @@ def test_bench_table_from_the_fixture():
 def test_versions_table_from_the_fixture():
     report = ReportData.load(FIXTURE)
     out = render(c.versions_table(report))
-    for text in ("v1", "v5", "correctness", "speed", "6/10", "10/10"):
+    for text in ("v1", "v5", "correct", "speed", "6/10", "10/10"):
         assert text in out, text
 
 
@@ -660,3 +661,156 @@ def test_help_panels_are_ordered_and_styling_is_idempotent():
     positions = [out.index(panel) for panel in ("Setup", "Robot", "Simulation", "Policy loop", "Results")]
     assert positions == sorted(positions), "panels must read Setup, Robot, Simulation, Policy loop, Results"
     assert "doctor" in out and "ui" in out
+
+
+def test_renderer_survives_odd_totals_and_failed_runs():
+    console = rich_console()
+    renderer = RichRenderer(console, live=False, save=False)
+    renderer(run_started())
+    renderer(RunFinished(ok=True, policy_path="runs/x/policy_v1.py", totals={"usd": {"not": "a number"}, "tokens_in": "lots"}))
+    out = console.export_text()
+    assert "run finished" in out.lower() or "DONE" in out  # the pretty panel or the plain fallback line
+
+    console = rich_console()
+    renderer = RichRenderer(console, live=False, save=False)
+    for event in version_events()[:12]:
+        renderer(event)
+    renderer(RunFinished(ok=False, message="**Stopped** after 8 iterations: sim stayed at `6/10`."))
+    out = console.export_text()
+    assert "FAILED" in out and "Stopped after 8 iterations" in out and "caap report" in out
+    assert "v1  ✔ written" in out  # the version in flight is flushed, not lost
+
+
+def test_ascii_console_keeps_the_whole_transcript_ascii():
+    theme.use_ascii(True)
+    console = Console(file=io.StringIO(), width=WIDTH, record=True, force_terminal=False, legacy_windows=False)
+    renderer = RichRenderer(console, live=False, save=False)
+    for event in all_events():
+        renderer(event)
+    out = console.export_text()
+    assert out.isascii() and "== 1 | CORRECTNESS (simulation)" in out and "DONE" in out
+
+
+def test_close_without_run_finished_keeps_the_version_in_flight(tmp_path):
+    console = rich_console()
+    renderer = RichRenderer(console, live=False)
+    renderer(RunStarted(task="pick_place_bowl", run_dir=str(tmp_path)))
+    for event in version_events()[:8]:  # v1 is in the middle of its simulation
+        renderer(event)
+    assert "v1" not in console.export_text()  # still in flight: nothing committed yet
+    renderer.close()  # Ctrl-C: no RunFinished arrives
+    out = console.export_text()
+    assert "v1  ✔ written" in out and "static check" in out
+    assert (tmp_path / "terminal.svg").exists()
+    renderer.close()  # idempotent
+
+
+def test_a_terminal_that_cannot_do_live_degrades_to_the_transcript(monkeypatch):
+    from rich.live import Live
+
+    def boom(self):
+        raise OSError("no cursor control here")
+
+    monkeypatch.setattr(Live, "start", boom)
+    console = rich_console(terminal=True)
+    renderer = RichRenderer(console, live=True, save=False)
+    for event in all_events():
+        renderer(event)
+    assert renderer._live is None and renderer.use_live is False
+    assert "DONE" in console.file.getvalue()
+
+
+def test_lazy_exports_of_the_ui_package():
+    import caap.ui as ui
+
+    assert ui.make_console is make_console and ui.make_renderer is make_renderer
+    assert ui.RichRenderer is RichRenderer and ui.PlainRenderer is PlainRenderer and ui.JsonRenderer is JsonRenderer
+    assert ui.theme is theme and ui.help.apply and ui.keys.read_key
+    with pytest.raises(AttributeError):
+        ui.nothing_here  # noqa: B018
+
+
+# ------------------------------------------------------------------ short changes and the versions table
+
+LONG_CHANGES = [  # the first bullets of a real run: several sentences each
+    "First version, so this is the plan rather than a response to feedback. Detect with look(), then "
+    "refine_cube() at a hover height, and grasp at its result with the jaws open wide. x_off and y_off start at 0.0.",
+    "Seeds 2 and 3 were refused at the lift with joint_limit@0. Both cubes are close to the base (x≈0.16–0.18), "
+    "where a 12 cm carry height with the gripper pointing down is out of joint range.",
+    "Lift and transport are now one 2-waypoint plan (lift_z, then over the bowl) instead of two separate plans. "
+    "This removes a stop and a re-plan.",
+    "The only structural change is that cube_in_bowl() now runs right after the release, followed by a single "
+    "go_home(). v1 went home, checked the bowl, then went home again.",
+]
+
+
+def long_report() -> ReportData:
+    report = ReportData.load(FIXTURE)
+    report.synthesis.versions = []
+    from caap.report_schema import VersionSummary
+
+    for i, (text, ok, phase) in enumerate(zip(LONG_CHANGES, (7, 10, 8, 9), ("correctness", "correctness", "speed", "speed")), 1):
+        report.synthesis.versions.append(
+            VersionSummary(version=i, phase=phase, sim_success=ok, sim_total=10, median_time_s=13.4 - i / 2,
+                           changes=[text, "A second bullet that must not show up in the table."], accepted=i < 3, usd=0.01 * i)
+        )
+    return report
+
+
+def test_short_change():
+    assert fmt.short_change("Lowered the approach height to 6 cm. Then more text follows.") == "Lowered the approach height to 6 cm"
+    assert fmt.short_change("Moved x by 0.4 cm, see x≈0.16. Next.") == "Moved x by 0.4 cm, see x≈0.16"  # decimals are not full stops
+    assert fmt.short_change("Use PARAMS, e.g. approach_z, for tuning. More.") == "Use PARAMS, e.g. approach_z, for tuning"
+    assert fmt.short_change("Seeds 2 and 3 were refused at the lift with joint_limit@0. Both cubes") == "Seeds 2 and 3 were refused at the lift with joint_limit@0"
+    assert fmt.short_change("  - a bullet marker and   odd\n spacing.  ") == "a bullet marker and odd spacing"
+    assert fmt.short_change("") == "" and fmt.short_change("   ") == ""
+    assert fmt.short_change("No full stop and short") == "No full stop and short"
+    long = "x" * 5
+    sentence = " ".join([long] * 30)
+    out = fmt.short_change(sentence, 70)
+    assert len(out) <= 70 and out.endswith("…") and not out[:-1].endswith(" ")
+    assert fmt.short_change(sentence, 70, "...").endswith("...") and len(fmt.short_change(sentence, 70, "...")) <= 70
+    assert fmt.short_change("word " * 40, 20) == "word word word…"
+    assert len(fmt.short_change("a" * 200, 70)) == 70  # one very long word is cut hard
+
+
+def test_versions_table_is_one_line_per_version_at_every_width():
+    report = long_report()
+    n = len(report.synthesis.versions)
+    for ascii_mode in (False, True):
+        theme.use_ascii(ascii_mode)
+        for width in (60, 70, 80, 100, 120):
+            out = render(c.versions_table(report), width=width)
+            lines = [line for line in out.splitlines() if line.strip()]
+            data = [line for line in lines if re.match(r"v\d", line.lstrip())]
+            assert len(data) == n and len(lines) == n + 2, (ascii_mode, width, out)  # header, rule, one per version
+            assert max(len(line) for line in lines) <= min(width, theme.WIDTH), (ascii_mode, width)
+            assert "7/10" in data[0] and "10/10" in data[1], (ascii_mode, width, data[0])  # the count is never cut
+            assert "second bullet" not in out  # only the first bullet
+            assert out.isascii() if ascii_mode else True
+    theme.use_ascii(False)
+
+
+def test_versions_table_text_is_the_first_sentence_or_70_characters():
+    out = render(c.versions_table(long_report()), width=100)
+    assert "First version, so this is the plan" in out
+    assert "Seeds 2 and 3 were refused at the lift" in out
+    assert "x_off and y_off" not in out and "Detect with look()" not in out  # later sentences are dropped
+    lines = out.splitlines()
+    header = next(line for line in lines if "what changed" in line)
+    start = header.index("what changed")
+    cells = [line[start:].rstrip() for line in lines if re.match(r"v\d", line.lstrip())]
+    assert len(cells) == 4 and all(0 < len(cell) <= 70 for cell in cells), cells
+    assert cells[0].startswith("First version, so this is the") and cells[1].startswith("Seeds 2 and 3")
+    narrow = render(c.versions_table(long_report()), width=80)
+    assert out.count("…") >= 1 and narrow.count("…") >= 1  # cut with an ellipsis, never wrapped
+
+
+def test_the_full_changes_stay_in_markdown_and_json():
+    from caap import report as rp
+
+    report = long_report()
+    text = rp.to_markdown(report)
+    assert "x_off and y_off start at 0.0." in text and "A second bullet that must not show up in the table." in text
+    assert report.synthesis.versions[0].changes[0] == LONG_CHANGES[0]
+

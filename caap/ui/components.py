@@ -10,13 +10,15 @@ done, coral failed, magenta LLM); a blank line follows every panel; long values 
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
-from typing import Any, Iterable
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 from rich.align import Align
+from rich.cells import cell_len
 from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
 from rich.constrain import Constrain
 from rich.markdown import Markdown
+from rich.measure import Measurement
 from rich.padding import Padding
 from rich.panel import Panel
 from rich.style import Style
@@ -240,7 +242,7 @@ def sim_bar(
     `done` is how many seeds have finished (default: all of them)."""
     gl = theme.g()
     total = max(int(total), 0)
-    cells = width or (theme.BAR_W if total > theme.BAR_W else max(total, 1))
+    cells = width or (theme.BAR_W if (total > theme.BAR_W or total == 0) else total)
     done = total if done is None else max(0, min(int(done), total))
     success = max(0, min(int(success), done))
     if total == 0:
@@ -328,7 +330,7 @@ def speed_sparkline(times: Sequence[float], accepted: Sequence[bool] | None = No
     text = Text()
     for i, value in enumerate(times):
         frac = 0.5 if hi == lo else (value - lo) / (hi - lo)
-        char = ramp[min(len(ramp) - 1, int(round(frac * (len(ramp) - 1))))]
+        char = ramp[min(len(ramp) - 1, round(frac * (len(ramp) - 1)))]
         if accepted is not None and i < len(accepted) and not accepted[i]:
             colour = theme.FAIL
         else:
@@ -350,7 +352,7 @@ def _blend(a: str, b: str, t: float) -> str:
     """Mix two #rrggbb colours: t=0 -> a, t=1 -> b."""
     ra, ga, ba = (int(a[i : i + 2], 16) for i in (1, 3, 5))
     rb, gb, bb = (int(b[i : i + 2], 16) for i in (1, 3, 5))
-    mix = lambda x, y: int(round(x + (y - x) * t))  # noqa: E731
+    mix = lambda x, y: round(x + (y - x) * t)
     return f"#{mix(ra, rb):02x}{mix(ga, gb):02x}{mix(ba, bb):02x}"
 
 
@@ -792,7 +794,6 @@ def status_line(
     usd: float = 0.0,
 ) -> Text:
     """Running totals under the live view: phase, elapsed time, LLM calls, tokens, dollars."""
-    gl = theme.g()
     parts: list[Any] = [" " * theme.INDENT]
     if phase:
         parts += [(phase, theme.S_MUTED), _sep()]
@@ -822,10 +823,10 @@ def _agent(report: Any) -> Any:
 
 
 def model_label(report: Any, key: str) -> str:
-    """Registry key -> short display name ('nemotron_super_vl_nebius' -> 'Nemotron-3.5-Super-VL')."""
+    """Registry key -> short display name ('nemotron_super_vl_nebius' -> 'Nemotron 3.5 Super VL')."""
     for info in _get(report, "models", []) or []:
         if _get(info, "key") == key and _get(info, "id"):
-            return str(_get(info, "id")).split("/")[-1]
+            return fmt.pretty_model(str(_get(info, "id")))
     return key
 
 
@@ -1181,46 +1182,93 @@ def bench_table(report: Any) -> RenderableType:
     return Group(*parts)
 
 
+_PHASE_SHORT = {"correctness": "correct", "real": "real", "speed": "speed"}
+CHANGE_CHARS = 70  # the longest 'what changed' text: the first sentence, or this many characters
+
+
+class _VersionsTable:
+    """One row per version at any width. The 'what changed' cell is the model's first CHANGES
+    bullet cut to its first sentence (at most 70 characters, then an ellipsis) and then to the width
+    that is left. The other columns keep their size, so the sim bar and its count are never cut;
+    on a narrow terminal the bar gets shorter and the phase and dollar columns make room."""
+
+    def __init__(self, report: Any) -> None:
+        self.report = report
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        gl = theme.g()
+        width = min(options.max_width, theme.WIDTH) - 1  # one column of indent
+        show_phase = width >= 63
+        show_cost = width >= 89
+        bar_cells = theme.BAR_W if width >= 89 else (6 if width >= 69 else 4)
+
+        columns = [("ver", "left")]
+        if show_phase:
+            columns.append(("phase", "left"))
+        columns += [("sim", "left"), ("real", "right"), ("median", "right")]
+        if show_cost:
+            columns.append(("$", "right"))
+        columns.append(("what changed", "left"))
+
+        rows: list[tuple[list[Any], str, bool]] = []  # leading cells, first change, kept?
+        synth = _get(self.report, "synthesis")
+        for v in _get(synth, "versions", []) or []:
+            ok, total = _get(v, "sim_success", 0), _get(v, "sim_total", 0)
+            real = (
+                f"{_get(v, 'real_success')}/{_get(v, 'real_total')}"
+                if _get(v, "real_total") is not None
+                else "-"
+            )
+            phase = str(_get(v, "phase", ""))
+            cells: list[Any] = [Text(f"v{_get(v, 'version')}", style="bold")]
+            if show_phase:
+                cells.append(Text(_PHASE_SHORT.get(phase, phase), style=theme.S_MUTED))
+            cells += [
+                Text.assemble(
+                    sim_bar(ok, total, width=bar_cells),
+                    " ",
+                    (f"{ok}/{total}", theme.S_DONE if _pass_fraction_ok(ok, total) else theme.S_FAIL),
+                ),
+                real,
+                fmt.secs(_get(v, "median_time_s")) if _get(v, "median_time_s") is not None else "-",
+            ]
+            if show_cost:
+                cells.append(fmt.usd(_get(v, "usd")))
+            changes = [str(x) for x in (_get(v, "changes", []) or []) if str(x).strip()]
+            rows.append((cells, changes[0] if changes else "", bool(_get(v, "accepted", True))))
+
+        def build(texts: list[str]) -> Table:
+            table = _report_table(*columns)
+            for col in table.columns[:-1]:
+                col.no_wrap = True
+            last = table.columns[-1]
+            last.no_wrap, last.overflow, last.min_width = True, "crop", 1
+            for (cells, _, kept), text in zip(rows, texts):
+                cell = Text(theme.safe(text) if text else "-", no_wrap=True, overflow="crop")
+                if not kept:
+                    cell.stylize(theme.S_MUTED)
+                table.add_row(*cells, cell)
+            return table
+
+        # What is left for the text once every other column has its natural width: measured with
+        # empty cells (the header "what changed" is the only thing in that column).
+        probe = build([""] * len(rows))
+        fixed = Measurement.get(console, options.update_width(width), probe).maximum - cell_len(
+            columns[-1][0]
+        )
+        room = max(10, width - fixed)
+        limit = min(CHANGE_CHARS, room)
+        texts = [fmt.short_change(first, limit, gl.ellipsis) if first else "" for _, first, _ in rows]
+        table = build(texts)
+        table.expand = True
+        table.columns[-1].ratio = 1
+        yield Padding(table, (0, 0, 0, 1))
+
+
 def versions_table(report: Any) -> RenderableType:
-    """`caap report`: one row per policy version with success, time, dollars and what changed."""
-    table = _report_table(
-        ("ver", "left"),
-        ("phase", "left"),
-        ("sim", "left"),
-        ("real", "right"),
-        ("median", "right"),
-        ("$", "right"),
-        ("what changed", "left"),
-    )
-    for col in table.columns[:6]:
-        col.no_wrap = True
-    table.columns[6].min_width = 18
-    table.columns[6].ratio = 1
-    table.expand = True
-    synth = _get(report, "synthesis")
-    for v in _get(synth, "versions", []) or []:
-        ok, total = _get(v, "sim_success", 0), _get(v, "sim_total", 0)
-        real = (
-            f"{_get(v, 'real_success')}/{_get(v, 'real_total')}"
-            if _get(v, "real_total") is not None
-            else "-"
-        )
-        passed = _pass_fraction_ok(ok, total)
-        table.add_row(
-            Text(f"v{_get(v, 'version')}", style="bold"),
-            Text(str(_get(v, "phase", "")), style=theme.S_MUTED),
-            Text.assemble(
-                sim_bar(ok, total), " ", (f"{ok}/{total}", theme.S_DONE if passed else theme.S_FAIL)
-            ),
-            real,
-            fmt.secs(_get(v, "median_time_s")) if _get(v, "median_time_s") is not None else "-",
-            fmt.usd(_get(v, "usd")),
-            Text(
-                theme.safe("; ".join(_get(v, "changes", []) or [])),
-                style="" if _get(v, "accepted", True) else theme.S_MUTED,
-            ),
-        )
-    return Group(fit(Padding(table, (0, 0, 0, 1))), Text(""))
+    """`caap report`: one line per policy version with the sim bar, real trials, time, dollars and
+    the first change, short. REPORT.md and report.json keep the full text of every change."""
+    return Group(fit(_VersionsTable(report)), Text(""))
 
 
 def episodes_table(records: Sequence[Mapping[str, Any]]) -> RenderableType:
@@ -1260,8 +1308,7 @@ def episodes_table(records: Sequence[Mapping[str, Any]]) -> RenderableType:
 
 
 def bench_progress_table(rows: Sequence[Any]) -> RenderableType:
-    """`caap bench`, live: one row per model (`BenchProgress` events)."""
-    gl = theme.g()
+    """A live table of `BenchProgress` events: one row per model."""
     table = _table(
         box=theme.table_box(),
         header_style=theme.S_MUTED,
@@ -1310,6 +1357,127 @@ def agent_turn_line(turn: Any) -> Text:
     if snippet:
         head += ["  ", (gl.arrow + " ", theme.S_MUTED), (theme.safe(fmt.trunc(snippet, 70)), theme.S_MUTED)]
     return _line(*head)
+
+
+# --------------------------------------------------------------------------- report header and summary
+
+
+def section_label(text: str, hint: str = "") -> RenderableType:
+    """A small heading above a table: `◆ Versions   caap report`."""
+    gl = theme.g()
+    return Text.assemble(
+        " ",
+        (gl.diamond, theme.ACCENT),
+        " ",
+        (theme.safe(text), "bold"),
+        (f"   {theme.safe(hint)}" if hint else "", theme.S_MUTED),
+        "\n",
+    )
+
+
+def summary_panel(
+    title: str, rows: Sequence[tuple[str, Any]], *, colour: str = theme.ACCENT, emoji: str = ""
+) -> RenderableType:
+    """A titled panel of label/value rows (the body of CrewAI's panels)."""
+    gl = theme.g()
+    panel = Panel(
+        _kv_grid([(label, _value_text(value)) for label, value in rows], label_w=theme.LABEL_W),
+        title=Text.assemble((gl.diamond + " ", colour), (theme.title(theme.safe(title), emoji), "bold")),
+        title_align="left",
+        border_style=colour,
+        box=theme.panel_box(),
+        padding=theme.PADDING,
+    )
+    return block(panel)
+
+
+def report_header(report: Any, *, title: str = "CaaP · Report") -> RenderableType:
+    """The panel that opens `caap report`: task, models, run directory, when it was generated."""
+    task = _get(report, "task") or {}
+    rows: list[tuple[str, RenderableType]] = []
+    if task.get("name"):
+        rows.append(("Task", Text(theme.safe(task["name"]), style=f"bold {theme.INFO}")))
+    if task.get("text"):
+        rows.append(("Goal", Text(theme.safe(fmt.trunc(task["text"], theme.TRUNCATE)))))
+    if task.get("coder"):
+        rows.append(("Coder", _model_text(task["coder"])))
+    if task.get("judge"):
+        rows.append(("Judge", _model_text(task["judge"])))
+    assets = _get(report, "assets")
+    if _get(assets, "run_dir"):
+        rows.append(("Run", Text(theme.safe(_get(assets, "run_dir")), style=theme.S_MUTED)))
+    if _get(report, "generated_at"):
+        rows.append(("Built", Text(theme.safe(_get(report, "generated_at")), style=theme.S_MUTED)))
+    if _get(report, "illustrative", False):
+        rows.append(("Status", Text("ILLUSTRATIVE FIXTURE: made-up numbers, never a result", style=theme.S_WARN)))
+    if not rows:
+        rows.append(("Task", Text("-", style=theme.S_MUTED)))
+    panel = Panel(
+        _kv_grid(rows),
+        title=Text(theme.title(theme.safe(title), "🤖"), style="bold"),
+        title_align="left",
+        border_style=theme.ACCENT,
+        box=theme.panel_box(),
+        padding=theme.PADDING,
+    )
+    return block(panel)
+
+
+def report_summary_rows(report: Any) -> list[tuple[str, Any]]:
+    """Policy, result and synthesis cost as label/value rows, from `ReportData` only."""
+    gl = theme.g()
+    policy = _get(report, "policy")
+    synth = _get(report, "synthesis")
+    rows: list[tuple[str, Any]] = []
+    if _get(policy, "path"):
+        rows.append(("Policy", Text(theme.safe(_get(policy, "path")), style=theme.S_INFO)))
+
+    result = Text()
+
+    def part(text: str, style: str = "") -> None:
+        if result.plain:
+            result.append(f" {gl.sep} ", style=theme.S_MUTED)
+        result.append(text, style=style)
+
+    sim_ok, sim_total = _get(policy, "sim_success", 0), _get(policy, "sim_total", 0)
+    if sim_total:
+        part(f"Sim {sim_ok}/{sim_total}", theme.S_DONE if _pass_fraction_ok(sim_ok, sim_total) else theme.S_FAIL)
+    real_ok, real_total = _get(policy, "real_success", 0), _get(policy, "real_total", 0)
+    if real_total:
+        part(f"Real {real_ok}/{real_total}", theme.S_DONE if real_ok == real_total else theme.S_WARN)
+    best, first = _get(policy, "median_time_s"), _get(policy, "first_time_s")
+    if best is not None:
+        text = f"{fmt.secs(best)} per episode"
+        if first and first > best:
+            text += f" (first correct {fmt.secs(first)}, {fmt.ratio(first / best)} faster)"
+        part(text)
+    floor = _get(policy, "floor_s")
+    if floor is not None:
+        part(f"floor {fmt.secs(floor)}", theme.S_MUTED)
+    if result.plain:
+        rows.append(("Result", result))
+
+    cost = Text()
+    cost.append(fmt.minutes(_get(synth, "minutes")))
+    cost.append(f" {gl.sep} {_get(synth, 'iterations', 0)} iterations", style=theme.S_MUTED)
+    cost.append(f" {gl.sep} {_get(synth, 'sim_runs', 0)} sim batches", style=theme.S_MUTED)
+    if _get(synth, "real_trials"):
+        cost.append(f" {gl.sep} {_get(synth, 'real_trials')} real trials", style=theme.S_MUTED)
+    rows.append(("Synthesis", cost))
+    llm = Text()
+    llm.append(f"{_get(synth, 'llm_calls', 0)} LLM calls", style=theme.S_LLM)
+    llm.append(
+        f" {gl.sep} {fmt.tokens(_get(synth, 'tokens_in', 0))} tok in / {fmt.tokens(_get(synth, 'tokens_out', 0))} out",
+        style=theme.S_MUTED,
+    )
+    llm.append(f" {gl.sep} ", style=theme.S_MUTED)
+    llm.append(fmt.usd(_get(synth, "usd", 0.0)), style=theme.S_LLM)
+    rows.append(("LLM", llm))
+    run_time = Text()
+    run_time.append(f"{_get(policy, 'llm_calls', 0)} LLM calls", style=theme.S_DONE if not _get(policy, "llm_calls", 0) else theme.S_WARN)
+    run_time.append(f" {gl.sep} {fmt.usd(_get(policy, 'usd_per_episode', 0.0))} per episode", style=theme.S_MUTED)
+    rows.append(("Run time", run_time))
+    return rows
 
 
 # --------------------------------------------------------------------------- whole-run summary
@@ -1387,12 +1555,16 @@ __all__ = [
     "operator_panel",
     "phase_rule",
     "phase_rule_for",
+    "report_header",
+    "report_summary_rows",
     "result_panel",
     "run_summary_rows",
+    "section_label",
     "sim_bar",
     "spaced",
     "speed_sparkline",
     "status_line",
+    "summary_panel",
     "trial_table",
     "version_block",
     "versions_table",

@@ -6,8 +6,9 @@ viewer, so they can never disagree about what happened in a run. Pure: no I/O, n
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 from caap.events import (
     AgentTurn,
