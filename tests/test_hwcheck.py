@@ -27,6 +27,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("CAAP_ROBOT_PORT", "COM3")
     monkeypatch.delenv("CAAP_CAMERA", raising=False)
     monkeypatch.delenv("CAAP_ROBOT_ID", raising=False)
+    # RealConfig.load() reads the repo's .env (the arm's real port, keys): never inside a test
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: False)
 
     class Env:
         cfg = tmp_path / "config"
