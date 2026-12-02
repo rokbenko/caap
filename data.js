@@ -1,5 +1,5 @@
 window.CAAP = {
- "built": "2026-12-02T13:27+01:00",
+ "built": "2026-12-02T14:21+01:00",
  "repo": "https://github.com/rokbenko/caap",
  "facts": {
   "ifr": {
@@ -998,5 +998,251 @@ window.CAAP = {
    }
   ]
  },
- "real": null
+ "real": {
+  "generated_at": "2026-12-02T14:21:38+01:00",
+  "task": {
+   "name": "pick_place_bowl",
+   "text": "Pick up the cube and put it in the bowl.",
+   "coder": "Nemotron 3.5 Super VL via Nebius Token Factory (reasoning none)",
+   "judge": "Nemotron 3.5 Super VL via Nebius Token Factory"
+  },
+  "synthesis": {
+   "minutes": 1.763230530420939,
+   "iterations": 8,
+   "sim_runs": 8,
+   "real_trials": 0,
+   "llm_calls": 8,
+   "tokens_in": 39027,
+   "tokens_out": 6349,
+   "usd": 0.0174222,
+   "versions": [
+    {
+     "version": 1,
+     "phase": "correctness",
+     "sim_success": 0,
+     "sim_total": 10,
+     "median_time_s": null,
+     "refusals": {
+      "too_fast@0": 14,
+      "joint_limit@0": 9
+     },
+     "changes": [
+      "look() then detect_cube() to locate the cube from the taught camera pose",
+      "refine_cube() for a better grasp estimate, then descend with jaws open at the cube yaw",
+      "close the gripper, verify with is_holding(), then lift straight up",
+      "transport to the bowl centre at lift height, open the gripper to release",
+      "go_home() and confirm with cube_in_bowl(); return \"done\" only on success"
+     ],
+     "real_success": null,
+     "real_total": null,
+     "accepted": true,
+     "usd": 0.0016437000000000001
+    },
+    {
+     "version": 2,
+     "phase": "correctness",
+     "sim_success": 9,
+     "sim_total": 10,
+     "median_time_s": 15.42,
+     "refusals": {
+      "too_fast@0": 15
+     },
+     "changes": [
+      "Reduced lift_z from 0.15 to 0.10 m to stay within joint limits while clearing the cube",
+      "Increased all segment durations to avoid too_fast refusals (approach 2.0 s, descend 1.5 s, lift 1.5 s, transport 2.0 s)",
+      "Kept the same detect → approach → grasp → lift → transport → release → home sequence"
+     ],
+     "real_success": null,
+     "real_total": null,
+     "accepted": true,
+     "usd": 0.0021158999999999996
+    },
+    {
+     "version": 3,
+     "phase": "correctness",
+     "sim_success": 9,
+     "sim_total": 10,
+     "median_time_s": 15.92,
+     "refusals": {
+      "too_fast@0": 15
+     },
+     "changes": [
+      "Increased t_descend from 1.5 to 2.0 s to eliminate too_fast refusals on the grasp descent",
+      "Kept lift_z at 0.10 m to stay within joint limits",
+      "Kept all other durations generous to avoid too_fast refusals"
+     ],
+     "real_success": null,
+     "real_total": null,
+     "accepted": true,
+     "usd": 0.0024591
+    },
+    {
+     "version": 4,
+     "phase": "correctness",
+     "sim_success": 9,
+     "sim_total": 10,
+     "median_time_s": 16.92,
+     "refusals": {
+      "too_fast@0": 15
+     },
+     "changes": [
+      "Increased t_descend from 2.0 to 3.0 s to eliminate too_fast refusals on the grasp descent",
+      "Kept lift_z at 0.10 m to stay within joint limits",
+      "Kept all other durations generous to avoid too_fast refusals"
+     ],
+     "real_success": null,
+     "real_total": null,
+     "accepted": true,
+     "usd": 0.0024222
+    },
+    {
+     "version": 5,
+     "phase": "speed",
+     "sim_success": 0,
+     "sim_total": 10,
+     "median_time_s": null,
+     "refusals": {
+      "too_fast@0": 24
+     },
+     "changes": [
+      "Merged approach and descend into one waypoint (hover→grasp) to save time",
+      "Merged lift and transport into one waypoint (lift→bowl) to save time",
+      "Reduced all t_arrive values to the minimum that avoids too_fast refusals",
+      "Lowered hover_z to 0.04 m to shorten travel distance",
+      "Open gripper during final descent over the bowl (grip=0 at bowl waypoint)"
+     ],
+     "real_success": null,
+     "real_total": null,
+     "accepted": false,
+     "usd": 0.0022161
+    },
+    {
+     "version": 6,
+     "phase": "speed",
+     "sim_success": 9,
+     "sim_total": 10,
+     "median_time_s": 13.82,
+     "refusals": {
+      "too_fast@0": 28
+     },
+     "changes": [
+      "Reduced t_approach from 2.0 to 1.5 s",
+      "Reduced t_descend from 1.5 to 1.0 s",
+      "Reduced t_lift from 1.5 to 1.0 s",
+      "Reduced t_transport from 2.0 to 1.5 s",
+      "Kept the same waypoint structure as the accepted base policy"
+     ],
+     "real_success": null,
+     "real_total": null,
+     "accepted": true,
+     "usd": 0.002217
+    },
+    {
+     "version": 7,
+     "phase": "speed",
+     "sim_success": 0,
+     "sim_total": 10,
+     "median_time_s": null,
+     "refusals": {
+      "too_fast@0": 24
+     },
+     "changes": [
+      "Merged approach and descend into one waypoint (hover→grasp) to save time",
+      "Merged lift and transport into one waypoint (lift→bowl) to save time",
+      "Reduced all t_arrive values to the minimum that avoids too_fast refusals",
+      "Lowered hover_z to 0.04 m to shorten travel distance",
+      "Open gripper during final descent over the bowl (grip=0 at bowl waypoint)"
+     ],
+     "real_success": null,
+     "real_total": null,
+     "accepted": false,
+     "usd": 0.0021456
+    },
+    {
+     "version": 8,
+     "phase": "speed",
+     "sim_success": 9,
+     "sim_total": 10,
+     "median_time_s": 13.22,
+     "refusals": {
+      "too_fast@0": 39
+     },
+     "changes": [
+      "Reduced t_approach from 1.5 to 1.2 s",
+      "Reduced t_descend from 1.0 to 0.8 s",
+      "Reduced t_lift from 1.0 to 0.8 s",
+      "Reduced t_transport from 1.5 to 1.2 s"
+     ],
+     "real_success": null,
+     "real_total": null,
+     "accepted": true,
+     "usd": 0.0022026
+    }
+   ]
+  },
+  "policy": {
+   "path": "runs/20261202-120222-pick_place_bowl/policy_final.py",
+   "sim_success": 9,
+   "sim_total": 10,
+   "real_success": 2,
+   "real_total": 5,
+   "median_time_s": 13.22,
+   "first_time_s": 15.42,
+   "floor_s": null,
+   "llm_calls": 0,
+   "usd_per_episode": 0.0
+  },
+  "agent": {
+   "model_key": "nemotron_super_vl_nebius",
+   "backend": "sim",
+   "episodes": 10,
+   "successes": 6,
+   "median_wall_s": 75.444,
+   "median_llm_s": 54.144000000000005,
+   "median_motion_s": 20.939999999999998,
+   "calls_per_episode": 6.9,
+   "tokens_in_per_episode": 17886.8,
+   "tokens_out_per_episode": 30226.7,
+   "usd_per_episode": 0.03257007
+  },
+  "compare": {
+   "speedup": 5.706807866868381,
+   "breakeven_episodes_time": 2.0,
+   "breakeven_episodes_usd": 1.0,
+   "cost_per_1000_agent": 32.57007,
+   "cost_per_1000_caap": 0.0174222,
+   "projection": [
+    {
+     "label": "same token counts at Claude Sonnet 5.5 list price (projection)",
+     "model_key": "claude_sonnet",
+     "price_in": 2.0,
+     "price_out": 10.0,
+     "usd_per_episode": 0.33804059999999997,
+     "usd_per_1000": 338.0406,
+     "projection": true
+    }
+   ]
+  },
+  "models": [
+   {
+    "key": "nemotron_super_vl_nebius:none",
+    "id": "nemotron_super_vl_nebius:none",
+    "provider": "",
+    "open_weights": false,
+    "role": "coder",
+    "price_in": null,
+    "price_out": null
+   },
+   {
+    "key": "nemotron_super_vl_nebius",
+    "id": "nvidia/Nemotron-3.5-Super-VL",
+    "provider": "nebius",
+    "open_weights": true,
+    "role": "agent",
+    "price_in": 0.3,
+    "price_out": 0.9
+   }
+  ],
+  "supervisor": null
+ }
 };
