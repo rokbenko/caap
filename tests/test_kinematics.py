@@ -126,3 +126,10 @@ def test_joint_map_round_trip():
     real = np.array([10.0, -20.0, 30.0, 40.0, 50.0, 60.0])
     assert jm.to_real(jm.to_sim(real)) == pytest.approx(real)
     assert math.degrees(jm.to_sim(real)[0]) == pytest.approx(-7.0)
+
+
+def test_gripper_speed_is_limited_and_named():
+    x, y, z, yaw = K.fk(LOOK)
+    stay = plan([(x, y, z, yaw, 0.1, 1)], start=LOOK)[0]  # close from 100 to 0 in 0.1 s
+    assert stay.reason == "too_fast" and stay.joint == "gripper" and "%/s" in stay.detail
+    assert plan([(x, y, z, yaw, 0.6, 1)], start=LOOK)[0].ok

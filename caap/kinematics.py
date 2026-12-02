@@ -477,15 +477,15 @@ class Kinematics:
         if fastest:
             step, joint, need, lim = fastest[0]
             more = ", ".join(f"step {k} needs >= {v:.2f} s" for k, v in seg_need.items())
+            if joint == "gripper":
+                what = f"gripper would move at {need:.0f} %/s (limit {lim:.0f} %/s)"
+            else:
+                what = (
+                    f"{joint} would move at {need:.0f} deg/s (limit {lim:.0f} = vmax "
+                    f"{vmax_deg_s:.0f} x speed scale {speed_scale:.2f})"
+                )
             return (
-                _refuse(
-                    "too_fast",
-                    step,
-                    joint,
-                    f"{joint} would move at {need:.0f} {'%/s' if joint == 'gripper' else 'deg/s'} "
-                    f"(limit {lim:.0f} = vmax {vmax_deg_s:.0f} x speed scale {speed_scale:.2f}); "
-                    f"give the segment more time: {more}",
-                ),
+                _refuse("too_fast", step, joint, f"{what}; give the segment more time: {more}"),
                 None,
             )
         q_deg = np.array(rows)
