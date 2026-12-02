@@ -16,9 +16,10 @@ from caap.commands.setup_cmds import render_doctor
 from caap.config import load_config
 from caap.doctor import GROUPS, ROBOT, run_checks, summarize
 from caap.llm import LLM
+from caap.paths import config_dir
 from caap.types import CheckResult
 
-REPO_CONFIG = Path(__file__).resolve().parent.parent / "config"
+REPO_CONFIG = config_dir()  # a copy with nothing taught, see conftest.py
 KEYS = {"NEBIUS_API_KEY": "k-nebius", "NVIDIA_API_KEY": "k-nvidia"}
 NO_KEYS = {k: "" for k in ("NEBIUS_API_KEY", "NVIDIA_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")}
 ENV_CLEAN = {

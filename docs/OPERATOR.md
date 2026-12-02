@@ -39,8 +39,9 @@ LeRobot adapter and `caap/safety.py`; the arm is `arm-01` on the port in `CAAP_R
    assumes; a slower bus says "NOT 50 Hz" and every motion then takes proportionally longer.
 3. **`caap robot jog --joint shoulder_pan --delta 3`**, press Enter. Expect: the arm stiffens, the
    base turns 3 degrees over about a second, then the arm returns to rest. **A positive pan jog must
-   turn the arm counter-clockwise seen from above (towards its left). If it turns clockwise, STOP
-   and report it: the sign in `config/so101.yaml` (`sim_real_map.shoulder_pan.sign`) must flip.**
+   turn the arm clockwise seen from above (towards its right, where y is negative). That is correct,
+   change nothing. If it turns counter-clockwise, STOP and report it: then, and only then, the sign in
+   `config/so101.yaml` (`sim_real_map.shoulder_pan.sign`) is wrong for this arm.**
    Connect prints the measured control tick.
 4. **E-stop test:** `caap robot jog --joint shoulder_pan --delta 10 --duration 6`, press **Space**
    halfway. Expect: motion stops at once, `E-STOP pressed`, exit 3, the arm stays stiff. Repeat with
