@@ -398,6 +398,7 @@ class RealBackend:
         sleep: Callable[[float], None] = time.sleep,
         adapter_clock: Any = None,
         connect_pause_s: float | None = None,
+        camera_objects: Mapping[str, Any] | None = None,
     ) -> None:
         self.cfg = config or RealConfig.load(config_dir, port=port, robot_id=robot_id)
         self._publish = publish
@@ -406,6 +407,9 @@ class RealBackend:
         self._adapter = adapter
         self._robot = robot
         self._adapter_clock = adapter_clock
+        self._camera_objects = dict(camera_objects or {})
+        self.camera_error: str | None = None
+        """Why the last ``capture()`` gave no frame (None while frames arrive)."""
         self._connect_pause_s = connect_pause_s
         self._install_sigint = install_sigint
         sc = SafetyConfig.from_mapping(self.cfg.so101)
@@ -495,6 +499,8 @@ class RealBackend:
         kwargs: dict[str, Any] = {}
         if camera:
             kwargs["cameras"] = (parse_camera_url(self.cfg.camera_url),)
+            if self._camera_objects:  # tests inject fake cameras by name
+                kwargs["camera_objects"] = self._camera_objects
         if self._adapter_clock is not None:
             kwargs["clock"] = self._adapter_clock
         return LeRobotReal(
@@ -578,6 +584,33 @@ class RealBackend:
 
         adapter.joint_range_deg = joint_ranges(dict(robot.calibration), adapter._arm_type().encoder_ticks)
         self.safety.set_travel(adapter.joint_range_deg)
+        self.measure_read_timing()
+
+    def measure_read_timing(self, cycles: int = 20) -> dict[str, Any]:
+        """READ-ONLY timing of the bus: ``cycles`` position reads. One control tick is a send (which
+        reads the present position for LeRobot's step cap, then writes the goal) plus a read, so it
+        is estimated as two reads and about a millisecond of write. ``measure`` of the real tick, with
+        hold sends, happens at the start of every control command (``tick_stats["measured"]``)."""
+        times: list[float] = []
+        for _ in range(cycles):
+            t0 = time.perf_counter()
+            self._run(self._co_read())
+            times.append(time.perf_counter() - t0)
+        times.sort()
+        p50 = times[len(times) // 2]
+        p90 = times[min(len(times) - 1, math.ceil(0.9 * len(times)) - 1)]
+        tick = 2.0 * p90 + 0.001
+        dt = max(NOMINAL_DT, math.ceil(tick * 1.15 / 0.005) * 0.005)
+        self.tick_stats = {
+            "measured": False,
+            "read_p50_ms": round(p50 * 1000, 2),
+            "read_p90_ms": round(p90 * 1000, 2),
+            "estimated_tick_ms": round(tick * 1000, 1),
+            "dt_s": round(dt, 4),
+            "samples": cycles,
+            "nominal_hz_reached": dt <= NOMINAL_DT + 1e-9,
+        }
+        return dict(self.tick_stats)
 
     def _abort_connect(self) -> None:
         try:
@@ -619,9 +652,11 @@ class RealBackend:
         self.safety.dt = self.dt
         self._read_est = sorted(reads)[len(reads) // 2]
         self.tick_stats = {
+            "measured": True,
             "dt_s": round(self.dt, 4),
             "send_plus_read_p50_ms": round(p50 * 1000, 1),
             "send_plus_read_p90_ms": round(p90 * 1000, 1),
+            "read_p50_ms": round(sorted(reads)[len(reads) // 2] * 1000, 2),
             "samples": cycles,
             "nominal_hz_reached": self.dt <= NOMINAL_DT + 1e-9,
         }
@@ -630,7 +665,14 @@ class RealBackend:
             self._notice(
                 "warn",
                 f"the bus needs {p90 * 1000:.0f} ms per tick: control runs at {1 / self.dt:.0f} Hz "
-                f"(dt = {self.dt * 1000:.0f} ms), not 50 Hz. Motions take longer than planned.",
+                f"(dt = {self.dt * 1000:.0f} ms), not 50 Hz. Every motion takes about "
+                f"{self.dt / NOMINAL_DT:.1f}x as long as the simulation assumes (dt = 0.02 s).",
+            )
+        else:
+            self._notice(
+                "info",
+                f"control tick measured: send + read p50 {p50 * 1000:.1f} ms, p90 {p90 * 1000:.1f} ms "
+                f"-> dt = {self.dt * 1000:.0f} ms (50 Hz reachable).",
             )
 
     # ---- the adapter's coroutines ---------------------------------------------------------------
@@ -727,15 +769,51 @@ class RealBackend:
             except BaseException as exc:  # a stop that cannot reach the arm is said, never hidden
                 self._notice("error", f"the hold after the stop did not reach the arm: {_one_line(exc)}")
 
+    async def _co_frame(self, max_age_ms: int) -> np.ndarray:
+        """The camera's newest frame if it is younger than ``max_age_ms``. LeRobot's camera keeps a
+        reader thread and stamps every frame, so this is a peek, not a capture; it touches no bus."""
+        adapter = self._adapter
+        camera = adapter._cameras.get(adapter._primary_name())
+        if camera is None:
+            raise RuntimeError("no camera is open")
+
+        def peek() -> Any:
+            try:
+                return camera.read_latest(max_age_ms=max_age_ms)
+            except TypeError:  # a camera object whose read_latest takes no age
+                return camera.read_latest()
+
+        return np.asarray(await asyncio.get_running_loop().run_in_executor(None, peek))
+
     def capture(self) -> np.ndarray | None:
-        """Newest RGB frame (uint8 HxWx3) from the arm-mounted camera, or None."""
+        """Newest RGB frame (uint8 HxWx3) from the arm-mounted camera, or None when there is no
+        camera or the newest frame is older than ``camera.stale_after_s`` (0.15 s): a stale frame
+        sets the safety layer's pause flag and ``camera_error`` says why."""
         if not self._connected or not self._camera or self._readonly:
             return None
+        max_age_ms = max(int(self.safety.config.stale_after_s * 1000), 1)
         try:
-            image = self._run(self._adapter.get_frame(), timeout=5.0)
-        except Exception:
+            frame = self._run(self._co_frame(max_age_ms), timeout=5.0)
+        except Exception as exc:
+            self.camera_error = _one_line(exc)
+            self.safety.note_camera(None)
             return None
-        return None if image is None else np.asarray(image)
+        self.camera_error = None
+        self.safety.note_camera(0.0)
+        return frame
+
+    def capture_fresh(self, settle_s: float = 0.0, timeout_s: float = 2.0) -> np.ndarray | None:
+        """A frame taken after the arm settled: wait ``settle_s``, then retry until a fresh frame
+        arrives or ``timeout_s`` runs out. None means the camera gave nothing fresh (see
+        ``camera_error``)."""
+        if settle_s > 0:
+            self._sleep(settle_s)
+        deadline = self._clock() + timeout_s
+        while True:
+            frame = self.capture()
+            if frame is not None or self._clock() >= deadline or not self._camera:
+                return frame
+            self._sleep(0.05)
 
     # ---- perception ------------------------------------------------------------------------------
     def reload_calibration(self) -> None:
