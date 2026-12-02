@@ -1,5 +1,5 @@
-"""Owner: S5 (web). caap report. (The site generator was cut by the owner: the hosted page and the
-slides are built by hand from report.json and REPORT.md.)"""
+"""Owner: S5 (web). caap report. (The site generator was cut by the owner: the hosted page is built
+by hand from report.json and REPORT.md.)"""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ def _run_report(
     compare: bool,
     md: bool,
     json_report: bool,
-    submission: bool,
 ) -> int:
     """Body of `caap report`: build `ReportData` from the run directory, show it, write files."""
     import json
@@ -30,16 +29,6 @@ def _run_report(
 
     opts = get_opts(ctx)
     console = make_console(opts)
-    if submission:  # cut by the owner: the form answers are written by hand from report.json
-        console.print(
-            c.error_panel(
-                "--submission is not built",
-                "The form answers are written by hand from report.json and REPORT.md.",
-                "Write both files, then copy the numbers from REPORT.md.",
-                "caap report --md --json-report",
-            )
-        )
-        return int(Exit.USAGE)
     target = run_dir if run_dir is not None else report_lib.latest_run_dir()
     if target is None or not Path(target).is_dir():
         console.print(
@@ -77,12 +66,8 @@ def register(app: typer.Typer) -> None:
         ] = False,
         md: Annotated[bool, typer.Option("--md", help="Write REPORT.md.")] = False,
         json_report: Annotated[bool, typer.Option("--json-report", help="Write report.json.")] = False,
-        submission: Annotated[
-            bool,
-            typer.Option("--submission", help="Cut (not built): exits 2. Copy numbers from REPORT.md."),
-        ] = False,
     ) -> None:
         """Results table: versions, success, time, tokens and dollars, with the comparisons."""
-        code = _run_report(ctx, run_dir, compare, md, json_report, submission)
+        code = _run_report(ctx, run_dir, compare, md, json_report)
         if code:
             raise typer.Exit(code)

@@ -23,5 +23,4 @@ budgets:
   sim_pass_correctness: 9     # of `seeds`
   sim_pass_speed: 10
   episode_timeout_s: 40
-  deadline: "14:00"
   budget_usd: 10

@@ -370,8 +370,6 @@ def test_report_command_errors(tmp_path, monkeypatch):
     assert result.exit_code == 2 and "No run to report on" in result.output
     result = CliRunner().invoke(app, ["report", str(tmp_path / "missing")])
     assert result.exit_code == 2
-    result = CliRunner().invoke(app, ["report", "--submission"])
-    assert result.exit_code == 2 and "--submission is not built" in result.output
 
 
 # ------------------------------------------------------------------ a run like the orchestrator's
