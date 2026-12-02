@@ -26,7 +26,7 @@ One sentence in, one Python file out. An LLM writes the file, a simulator tests 
 </div>
 
 > [!IMPORTANT]
-> **Status on 2 December 2026.** Every number on this page was measured in simulation. The path to the physical arm is built and tested against an in-memory arm, and it has not moved a real motor yet. This note changes when it has.
+> **Status on 2 December 2026.** Every number on this page was measured in simulation. CaaP has moved the physical arm for the first time today: it drove to the pose from which the camera looks at the table, and took a picture. No policy has run on it yet. This note changes when one has.
 
 ## The idea
 
