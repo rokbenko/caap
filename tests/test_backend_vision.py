@@ -201,7 +201,8 @@ def test_the_bowl_check_without_an_empty_bowl_frame_says_to_run_calib_bg(rig, wo
     backend.move_joints(CHECK)
     world.camera.frame = _with_cube_in_bowl(world.scene)
     assert backend.cube_in_bowl() is False and "run caap calib bg" in backend.bowl_note
-    assert backend.status()["bowl_check"].startswith("not calibrated")
+    text = backend.status()["bowl_check"]
+    assert text.startswith("no empty-bowl frame") and "inferred from the grip history" in text
 
 
 def test_the_bowl_check_needs_an_open_camera(rig, world):

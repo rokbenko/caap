@@ -151,7 +151,7 @@ def test_calib_bg_without_the_bowl(world):
     assert result.exit_code == 0, result.output
     data = world.camera_yaml()
     assert data["background"] and not data.get("bowl_background") and not (world.cfg / "calib" / "bowl_empty.png").exists()
-    assert "not calibrated" in result.output
+    assert "no empty-bowl frame" in result.output and "inferred from the grip history" in result.output
 
 
 def test_calib_bg_warns_when_check_is_not_taught(world):
