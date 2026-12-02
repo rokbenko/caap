@@ -550,7 +550,6 @@ class Kinematics:
             n = len(rows)
             path = np.vstack([prev_row[None, :], rows])
             dq = np.abs(np.diff(path, axis=0))  # per tick, in the stretched timing
-            u = (np.arange(1, n + 1) / n)
             du = 1.0 / n
             need = 0.0
             for jdx in range(6):

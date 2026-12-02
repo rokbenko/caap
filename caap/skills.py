@@ -205,7 +205,9 @@ class Skills:
         if len(vals) == 5:
             vals.append(self._open_pct)
         if len(vals) != 6:
-            raise ValueError(f"pose {name!r} in poses.yaml must hold 6 numbers (see caap.types.JOINTS)")
+            raise ValueError(
+                f"pose {name!r} in poses.yaml must hold 6 numbers (see caap.types.JOINTS)"
+            )
         return vals
 
     def _send(self, target: Sequence[float]) -> None:
@@ -229,9 +231,7 @@ class Skills:
         self._last_cmd = [float(v) for v in target]
         if self.episode_timeout_s is not None and self._elapsed() > self.episode_timeout_s:
             self._timed_out = True
-            raise EpisodeTimeout(
-                f"episode time budget of {self.episode_timeout_s:.0f} s used up"
-            )
+            raise EpisodeTimeout(f"episode time budget of {self.episode_timeout_s:.0f} s used up")
 
     def _clamp_reported(self) -> bool:
         """True if the backend reports status()["clamped"] (the real safety layer does; the sim
@@ -261,7 +261,9 @@ class Skills:
         # minimum-jerk peak speed is 1.875 * delta / T
         need = max(1.875 * arm_delta / v_lim, 1.875 * grip_delta / _GRIPPER_VMAX_PCT_S)
         total = max(float(duration), need * 1.02, self.dt)
-        self._floor_s += max(1.875 * arm_delta / max(self.vmax, 1e-6), 1.875 * grip_delta / _GRIPPER_VMAX_PCT_S)
+        self._floor_s += max(
+            1.875 * arm_delta / max(self.vmax, 1e-6), 1.875 * grip_delta / _GRIPPER_VMAX_PCT_S
+        )
         if total > float(duration) + 0.05:
             self._note(f"move stretched from {duration:.2f} s to {total:.2f} s (speed limit)")
         n = max(1, int(math.ceil(total / self.dt - 1e-9)))
@@ -432,9 +434,7 @@ class Skills:
         self, x: float, y: float, z: float, yaw_deg: float = 0.0, duration: float = 1.0
     ) -> bool:
         """plan() + execute() of one waypoint, keeping the gripper as it is. False if refused."""
-        res = self._plan_one(
-            [(x, y, z, yaw_deg, duration, 0)], open_pct=self._cmd_or_observed()[5]
-        )
+        res = self._plan_one([(x, y, z, yaw_deg, duration, 0)], open_pct=self._cmd_or_observed()[5])
         return self.execute(res) if res.ok else False
 
     def open_gripper(self, width: float = 100.0, duration: float = 0.3) -> None:
@@ -470,15 +470,20 @@ class Skills:
 
     # ---- checks, recovery, logging -----------------------------------------------------------
     def cube_in_bowl(self) -> bool:
-        """True if the cube is inside the bowl. Moves to the bowl check pose if needed (about 1 s)."""
+        """True if the cube is inside the bowl. Moves to the bowl check pose if needed (about 1 s);
+        if the arm was at home it goes back there afterwards, otherwise it stays at the check pose."""
         pose = self._pose("check")
-        cur = self._observed()
-        if max(abs(pose[j] - cur[j]) for j in range(5)) > 3.0:
+        home = self._pose("home")
+        start = self._observed()
+        was_home = max(abs(home[j] - start[j]) for j in range(5)) <= 6.0
+        if max(abs(pose[j] - start[j]) for j in range(5)) > 3.0:
             self._move_joints(pose, 1.0, settle_s=0.3)
         else:
             self._hold(0.3)
         result = bool(self.backend.cube_in_bowl())
         self._note(f"cube_in_bowl: {result}")
+        if was_home:
+            self._move_joints(start, 1.0, settle_s=0.1)
         return result
 
     def status(self) -> dict[str, Any]:

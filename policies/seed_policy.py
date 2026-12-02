@@ -85,6 +85,7 @@ def run(s):
 
     s.mark("transport")
     bx, by = s.bowl_pose()
+    s.log(f"carrying the cube {math.hypot(bx - x, by - y):.3f} m to the bowl")
     if not move(s, bx, by, p["lift_z"], yaw, p["transport_s"], 1):
         return "failed: transport refused"
     if not move(s, bx, by, p["release_z"], yaw, p["lower_s"], 1):

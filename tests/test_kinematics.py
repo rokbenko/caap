@@ -82,9 +82,7 @@ def test_too_fast_plan_is_refused_with_step_and_joint():
 def test_workspace_refusals():
     below, _ = plan([(0.20, 0.05, 0.005, 0.0, 2.0, 0)], start=LOOK)
     assert below.reason == "workspace" and below.step == 0
-    outside, _ = plan(
-        [(0.20, 0.05, 0.07, 0.0, 2.0, 0), (0.60, 0.0, 0.07, 0.0, 4.0, 0)], start=LOOK
-    )
+    outside, _ = plan([(0.20, 0.05, 0.07, 0.0, 2.0, 0), (0.60, 0.0, 0.07, 0.0, 4.0, 0)], start=LOOK)
     assert outside.reason == "workspace" and outside.step == 1
 
 

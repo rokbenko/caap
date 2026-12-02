@@ -47,7 +47,15 @@ def test_runner_implements_the_simrunner_protocol_and_fills_the_summary():
     assert [o.seed for o in summary.outcomes] == [0, 1, 2] and all(o.ok for o in summary.outcomes)
     first = summary.outcomes[0]
     assert first.returned == "done" and first.cube_xy and first.gripper_at_grasp is not None
-    assert set(first.segments) >= {"detect", "approach", "grasp", "lift", "transport", "release", "home"}
+    assert set(first.segments) >= {
+        "detect",
+        "approach",
+        "grasp",
+        "lift",
+        "transport",
+        "release",
+        "home",
+    }
     assert set(summary.segment_medians) >= {"grasp", "transport"} and summary.failures == []
     rec = summary.records[0]
     assert (rec.mode, rec.backend, rec.version, rec.placement) == ("policy", "sim", "v2", "seed0")
@@ -57,7 +65,7 @@ def test_runner_implements_the_simrunner_protocol_and_fills_the_summary():
     assert [type(e) for e in events] == [SimSeedDone] * 3 and all(e.ok for e in events)
 
 
-FAILING = '''
+FAILING = """
 PARAMS = {"x": 0.0}
 
 
@@ -69,7 +77,7 @@ def run(s):
     plan = s.plan([(0.2, 0.05, 0.07, 0.0, 0.2, 0)])
     s.log(f"plan {plan}")
     return "done"
-'''
+"""
 
 
 def test_failures_carry_the_diagnostics_the_loop_needs():
@@ -109,7 +117,10 @@ def test_cli_exits_zero_and_records_the_sim_gate(tmp_path, monkeypatch):
     assert len(run_dirs) == 1
     lines = (run_dirs[0] / "episodes.jsonl").read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 2 and json.loads(lines[0])["success"] is True
-    kinds = [json.loads(x)["type"] for x in (run_dirs[0] / "events.jsonl").read_text("utf-8").splitlines()]
+    kinds = [
+        json.loads(x)["type"]
+        for x in (run_dirs[0] / "events.jsonl").read_text("utf-8").splitlines()
+    ]
     assert kinds == ["SimStarted", "SimSeedDone", "SimSeedDone", "SimSummary"]
 
 
@@ -124,5 +135,7 @@ def test_cli_exits_one_when_the_policy_fails_and_two_for_a_missing_file(tmp_path
     missing = invoke(tmp_path, monkeypatch, str(tmp_path / "nope.py"))
     assert missing.exit_code == 2
     static = tmp_path / "loop.py"
-    static.write_text("PARAMS = {}\n\ndef run(s):\n    while True:\n        pass\n", encoding="utf-8")
+    static.write_text(
+        "PARAMS = {}\n\ndef run(s):\n    while True:\n        pass\n", encoding="utf-8"
+    )
     assert invoke(tmp_path, monkeypatch, str(static)).exit_code == 1
