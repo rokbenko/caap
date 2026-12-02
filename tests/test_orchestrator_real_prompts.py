@@ -7,7 +7,7 @@ import caap.prompts as real_prompts
 from caap.events import EventBus
 from caap.llm import ScriptedLLM
 from caap.orchestrator import LoopDeps, LoopOptions, run_loop
-from tests.test_orchestrator import POLICY, POLICY_V2, FakeReal, FakeSim, reply
+from test_orchestrator import POLICY, POLICY_V2, FakeReal, FakeSim, reply  # same directory
 
 
 @pytest.fixture
