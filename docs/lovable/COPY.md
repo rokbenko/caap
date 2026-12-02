@@ -1,6 +1,6 @@
 # CaaP: all page, slide and form copy
 
-This is every sentence the hosted site, the pitch deck and the submission form use, in reading order. No result number is typed by hand: every figure from the run is a **binding** such as `{policy.median_time_s}`, read from `report.json` (schema: `caap/report_schema.py`). The three external facts come from the table in section 0, and the one planning estimate (RoboLab GPU-hours, in the Q&A) is flagged where it appears. Sections 1 to 4 are generated from the same two files that Lovable receives in [PROMPT.md](PROMPT.md) (`src/content/site.ts` and `src/content/slides.ts`), so they match them word for word. Sections 5 and 6 (Q&A and form answers) are for the human and are not in the app.
+This is every sentence the hosted site, the pitch deck and the submission form use, in reading order. No result number is typed by hand: every figure from the run is a **binding** such as `{policy.median_time_s}`, read from `report.json` (schema: `caap/report_schema.py`). The three external facts come from the table in section 0, and the one planning estimate (RoboLab GPU-hours, in the Q&A) is flagged where it appears. The supervisor's limits in the Q&A are constants of the code, named where they appear. Sections 1 to 4 are generated from the same two files that Lovable receives in [PROMPT.md](PROMPT.md) (`src/content/site.ts` and `src/content/slides.ts`), so they match them word for word. Sections 5 and 6 (Q&A and form answers) are for the human and are not in the app.
 
 ## 0. How to read this file
 
@@ -23,6 +23,7 @@ This is every sentence the hosted site, the pitch deck and the submission form u
 5. If a baseline beats the policy on a row, the table shows it. Projections are labelled "PROJECTION, NOT MEASURED".
 6. While `"illustrative": true`, every route shows "ILLUSTRATIVE DATA: layout preview, not results".
 7. Table B (coders compared) exists only when `report.json` carries a `bench` block. Without it, nothing on the page, in the slides or in the form promises a coder comparison or mentions a closed model.
+8. The policy's own numbers never include a rescue. The supervisor card exists only when `report.json` carries a `supervisor` block, that is when an episode was taken over. No VLA has been tried as a supervisor, so nothing claims one.
 
 Some sentences are true only if the day went to plan (which model ran, which safety features were active). Section 7 lists them; check them at 14:25.
 
@@ -36,6 +37,8 @@ Some sentences are true only if the day went to plan (which model ran, which saf
 | `bench.rows` and `bench.seed_policy` | table B with the no-model row as its last row | table B on the right | paragraph (B) and optional (C) |
 | `bench.rows` only | table B without a no-model row | table B on the right | optional (C), delete (B) |
 | no `bench` | nothing about other coders or closed models | A only | (A) only |
+| `supervisor` (an episode was taken over) | a card "Supervisor: when the policy could not finish" under table A | one row under both sides | paragraph (D) |
+| no `supervisor` (null, or an older report) | no supervisor card | no supervisor row | delete (D) |
 
 **External facts** (`src/content/facts.ts`; checked on 2 Dec 2026 as noted)
 
@@ -83,7 +86,7 @@ Credit link (no number): [Poke & Wiggle, agentic robotics](https://pokeandwiggle
   - detail: First correct version: {policy.first_time_s|s}.
   - detail: Physical floor at maximum speed: {policy.floor_s|s}.
   Binds to: `{policy.median_time_s}`, `{policy.first_time_s}`, `{policy.floor_s}`
-- Tile 3: big number `{policy.llm_calls}`, label "LLM calls at run time"
+- Tile 3: big number `{policy.llm_calls}`, label "LLM calls at run time, by the policy"
   - detail: {synthesis.llm_calls|pos} LLM calls once, to write the policy.
   Binds to: `{policy.llm_calls}`, `{synthesis.llm_calls}`
 - Tile 4: big number `{policy.sim_success}/{policy.sim_total|pos}`, label "simulated rollouts passed"
@@ -120,7 +123,8 @@ Credit link (no number): [Poke & Wiggle, agentic robotics](https://pokeandwiggle
   - {policy.first_time_s|s} for the first correct version, {policy.median_time_s|s} for the final policy.
 - Step 5, **Run forever**:
   - The final policy runs with no LLM in the loop.
-  - {policy.llm_calls} LLM calls per episode.
+  - It makes {policy.llm_calls} LLM calls per episode.
+  - If it ever gets stuck, a supervisor model can take over the same episode.
 - Binds to: `{task.text}`, `{policy.sim_success}`, `{policy.sim_total}`, `{synthesis.real_trials}`, `{policy.first_time_s}`, `{policy.median_time_s}`, `{policy.llm_calls}`
 
 ### 1.6 Watch it run (`SITE.watch`)
@@ -140,12 +144,12 @@ Credit link (no number): [Poke & Wiggle, agentic robotics](https://pokeandwiggle
 
 - Label: Models
 - Heading: **Open weights on Nebius Token Factory**
-- Intro 1: *(only if `models[key=nemotron_super_vl_nebius].key`)* Nemotron 3.5 Super VL reads images and writes code, so one open model is the coder, the vision judge and the controller of the live-agent baseline.
+- Intro 1: *(only if `models[key=nemotron_super_vl_nebius].key`)* Nemotron 3.5 Super VL reads images and writes code, so one open model is the coder, the vision judge, the default supervisor and the controller of the live-agent baseline.
 - Intro 2: *(only if `models[key=nemotron_lightning_nebius].key`)* Nemotron 3.5 Lightning is the fast, text-only role.
 - Intro 3: Disclosure: Claude Code was the developer tool that wrote the repository. This page and the slides were generated with Lovable, an AI app builder.
 - Closed-model note: *(only if `models[open_weights=false].key`)* Closed models are benchmark baselines only: they appear in the coder comparison and never in the product path.
 - One card per entry of `{models[n]}` (`caap report` lists only models that were really used): id, provider, badge ("Open weights" or "Closed: benchmark baseline only"), each role word explained, and the price line "`{models[n].price_in|usd}` in, `{models[n].price_out|usd}` out per 1M tokens" (hidden if a price is null).
-- Role glossary: **coder**: writes and revises the policy code; **judge**: reads before and after camera images and returns a verdict; **agent**: steers the arm live in the baseline; **fast**: fast, low-cost, text-only role; **bench**: open coder in the coder comparison; **bench baseline**: closed baseline in the coder comparison only.
+- Role glossary: **coder**: writes and revises the policy code; **judge**: reads before and after camera images and returns a verdict; **agent**: steers the arm live in the baseline; **supervisor**: finishes an episode the policy could not finish; **fast**: fast, low-cost, text-only role; **bench**: open coder in the coder comparison; **bench baseline**: closed baseline in the coder comparison only.
 - Usage line: Token Factory use for the whole synthesis: {synthesis.llm_calls|pos} calls, {synthesis.tokens_in|k} tokens in, {synthesis.tokens_out|k} out, {synthesis.usd|usd}.
 - Binds to: `{synthesis.llm_calls}`, `{synthesis.tokens_in}`, `{synthesis.tokens_out}`, `{synthesis.usd}`
 
@@ -155,9 +159,9 @@ Credit link (no number): [Poke & Wiggle, agentic robotics](https://pokeandwiggle
 - Heading: **Guardrails at every step**
 - 1. **Sandboxed code.** Generated code runs only inside an AST allow-list sandbox, in a separate process with a timeout.
 - 2. **Refusals before motion.** Every motion is validated and refused with a reason before it reaches the arm.
-- 3. **Simulation gate.** A policy must clear the simulation gate before it may touch the robot.
-- 4. **Humans in the loop.** A keyboard e-stop, a tracking-error watchdog and a human reset key on every real trial.
-- 5. **No LLM at run time.** The final policy is fixed code that makes {policy.llm_calls} LLM calls, so it is easy to audit.
+- 3. **Simulation gate.** A policy must clear the simulation gate before it may touch the robot. Supervisor code has not been through that gate, so on the arm it moves at half speed at most.
+- 4. **Humans in the loop.** A keyboard e-stop, a tracking-error watchdog and a human reset key on every real trial. On the arm, a supervisor continues only after a person presses a key, and never after an e-stop.
+- 5. **No LLM in the policy.** The final policy is fixed code that makes {policy.llm_calls} LLM calls, so it is easy to audit. A supervisor model is called only when the policy could not finish.
 - 6. **Honest baselines.** Baselines use the same model, API and safety layer. Failures are reported and closed-model use is disclosed.
 - Binds to: `{policy.llm_calls}`
 
@@ -228,13 +232,23 @@ Speed headline: "Speed multiple (agent time divided by policy time)": `{compare.
 - Projection rows: chip "PROJECTION, NOT MEASURED", then `{compare.projection[n].label}` and `{compare.projection[n].usd_per_episode|usd}` per episode.
 - Collapsed "Raw agent episodes": `{agent.rows[n]}` as a table with the columns `success`, `wall_s`, `llm_s`, `motion_s`, `llm_calls`, `usd`, `placement`, `error` (those that exist).
 
-### 3.2 No-model baseline (needs `bench.seed_policy`; shown alone when there is no table B)
+### 3.2 Supervisor: when the policy could not finish (needs `supervisor`, so only when an episode was taken over)
+
+- Policy alone: {supervisor.policy_success}/{supervisor.episodes|pos} on {supervisor.backend}.
+- With the supervisor: rescued {supervisor.rescued} of {supervisor.takeovers|pos} takeovers.
+- Time per takeover (median): {supervisor.median_s|s}.
+- Cost per takeover: {supervisor.usd_per_takeover|usd}.
+- Cost spread over every episode: {supervisor.usd_per_episode|usd}.
+- *(only if `supervisor.takeovers`)* The policy's own numbers never include a rescue.
+- Binds to: `{supervisor.policy_success}`, `{supervisor.episodes}`, `{supervisor.backend}`, `{supervisor.rescued}`, `{supervisor.takeovers}`, `{supervisor.median_s}`, `{supervisor.usd_per_takeover}`, `{supervisor.usd_per_episode}`
+
+### 3.3 No-model baseline (needs `bench.seed_policy`; shown alone when there is no table B)
 
 - Scripted seed policy: {bench.seed_policy.success}/{bench.seed_policy.total|pos} in simulation at {bench.seed_policy.cycle_s|s}.
 - Final policy: {policy.sim_success}/{policy.sim_total|pos} at {policy.median_time_s|s}.
 - Binds to: `{bench.seed_policy.success}`, `{bench.seed_policy.total}`, `{bench.seed_policy.cycle_s}`, `{policy.sim_success}`, `{policy.sim_total}`, `{policy.median_time_s}`
 
-### 3.3 B. Coders compared on the same loop (needs `bench.rows`; otherwise the whole section is absent)
+### 3.4 B. Coders compared on the same loop (needs `bench.rows`; otherwise the whole section is absent)
 
 One run per coder: same task, same seeds, same flags. Each figure is the median over that row's runs; Passed shows how many runs there were. The protocol is listed under the table.
 
@@ -271,11 +285,11 @@ Time windows come from plan section 9 and add up to 5:00. The demo slide gets 90
 - Title: **A sentence in. Reviewable code out.**
 - Prompt box: **Task** `{task.text}`
 - Flow (numbered): Write > Check > Test for real > Speed up > Run forever
-- Result: The result is a file an integrator can read, diff and approve.  File chip: `{policy.path}`  Runtime: {policy.llm_calls} LLM calls at run time.
+- Result: The result is a file an integrator can read, diff and approve.  File chip: `{policy.path}`  Runtime: The policy makes {policy.llm_calls} LLM calls at run time.
 - Persona: For automation integrators serving small manufacturers. [chip: Hypothesis, not validated]
-- Speaker notes (68 spoken words at the fixture's values; about 29 s at 140 words per minute):
+- Speaker notes (67 spoken words at the fixture's values; about 29 s at 140 words per minute):
 
-  > CaaP uses the LLM once, at build time. One sentence in: {task.text} An open model on Nebius Token Factory writes a Python policy, tested in simulation and on the arm. What comes out is a file an integrator can read and approve, and it runs with {policy.llm_calls} LLM calls. The customer, an automation integrator, is a hypothesis, not validated.
+  > CaaP uses the LLM at build time. One sentence in: {task.text} An open model on Nebius Token Factory writes a Python policy, tested in simulation and on the arm. What comes out is a file an integrator can read and approve, and it runs with {policy.llm_calls} LLM calls. The customer, an automation integrator, is a hypothesis, not validated.
 
   Binds to: `{task.text}`, `{policy.llm_calls}`, `{policy.path}`
 
@@ -300,12 +314,13 @@ Time windows come from plan section 9 and add up to 5:00. The demo slide gets 90
 - Title: **Open models on Nebius Token Factory**
 - Left: compact model cards from `{models[n]}`.
 - Right, vertical chain: Task sentence > LLM on Token Factory > Allow-list sandbox > Simulation gate > Safety layer > Arm
+- Small line under the chain: If the policy gets stuck, a supervisor model can take over, through the same sandbox and safety layer.
 - Usage line: {synthesis.llm_calls|pos} LLM calls, {synthesis.tokens_in|k} tokens in, {synthesis.tokens_out|k} out, {synthesis.usd|usd} for the whole synthesis.
 - Closed-model line: *(only if `models[open_weights=false].key`)* Closed models: benchmark baselines only.
 - Tools line: Claude Code wrote the repository. Lovable generated this deck.
-- Speaker notes (90 spoken words at the fixture's values, 84 when there is no table B; about 39 s at 140 words per minute):
+- Speaker notes (92 spoken words at the fixture's values, 86 when there is no table B; about 39 s at 140 words per minute):
 
-  > Everything in the product path runs on open weights on Nebius Token Factory. Nemotron 3.5 Super VL does the heavy work: it writes and revises the code, judges camera images, and steers the live agent, at {models[key=nemotron_super_vl_nebius].price_in|usd} in and {models[key=nemotron_super_vl_nebius].price_out|usd} out per million tokens. *(only if `models[key=nemotron_lightning_nebius].key`)* Nemotron 3.5 Lightning is the fast, text-only role. *(only if `models[1].key`)* Why more than one? Different jobs, different price and speed. *(only if `models[open_weights=false].key`)* Closed models are benchmark baselines only. Claude Code wrote the repository, and Lovable generated this deck. The whole synthesis used {synthesis.llm_calls} calls, {synthesis.tokens_in|k} tokens in, {synthesis.tokens_out|k} out, {synthesis.usd|usd}.
+  > Everything in the product path runs on open weights on Nebius Token Factory. Nemotron 3.5 Super VL writes and revises the code, judges camera images, steers the live agent, and takes over when the policy gets stuck, at {models[key=nemotron_super_vl_nebius].price_in|usd} in and {models[key=nemotron_super_vl_nebius].price_out|usd} out per million tokens. *(only if `models[key=nemotron_lightning_nebius].key`)* Nemotron 3.5 Lightning is the fast, text-only role. *(only if `models[1].key`)* Why more than one? Different jobs, different price and speed. *(only if `models[open_weights=false].key`)* Closed models are benchmark baselines only. Claude Code wrote the repository, and Lovable generated this deck. The whole synthesis used {synthesis.llm_calls} calls, {synthesis.tokens_in|k} tokens in, {synthesis.tokens_out|k} out, {synthesis.usd|usd}.
 
   Binds to: `{models[key=nemotron_super_vl_nebius].price_in}`, `{models[key=nemotron_super_vl_nebius].price_out}`, `{synthesis.llm_calls}`, `{synthesis.tokens_in}`, `{synthesis.tokens_out}`, `{synthesis.usd}`
 
@@ -321,13 +336,15 @@ Time windows come from plan section 9 and add up to 5:00. The demo slide gets 90
   - Break-even after {compare.breakeven_episodes_time|pos} episodes on time.
 - Right, if table B exists (`bench.rows`): the title **B. Coders compared on the same loop** and the compact table, whose last row is the no-model row.
 - Right, if there is no table B but a no-model row (`bench.seed_policy`): a card **No model: the scripted seed policy** with: Scripted seed policy: {bench.seed_policy.success}/{bench.seed_policy.total|pos} at {bench.seed_policy.cycle_s|s}. Final policy: {policy.sim_success}/{policy.sim_total|pos} at {policy.median_time_s|s}.
-- Right, if neither exists: nothing; the left side takes the full width. If both sides lack data: "Results are not available yet."
+- Right, if neither exists: nothing; the left side takes the full width.
+- One row under both sides, only when an episode was taken over (`supervisor`): **Supervisor: when the policy could not finish** with: Policy alone: {supervisor.policy_success}/{supervisor.episodes|pos} on {supervisor.backend}. With the supervisor: rescued {supervisor.rescued} of {supervisor.takeovers|pos} takeovers. Cost per takeover: {supervisor.usd_per_takeover|usd}. Cost spread over every episode: {supervisor.usd_per_episode|usd}.
+- If none of these has data: "Results are not available yet."
 - Bottom: If a baseline wins a row, the table shows it.
-- Speaker notes (108 spoken words at the fixture's values, 77 when there is no table B; about 46 s at 140 words per minute):
+- Speaker notes (108 spoken words at the fixture's values, 77 when there is no table B, 7 more when the supervisor line shows; about 46 s at 140 words per minute):
 
-  > Measured, not claimed. A: the same model steering the arm live, against its own frozen code. {agent.median_wall_s} seconds per successful episode against {policy.median_time_s}, a multiple of {compare.speedup|x}. {agent.calls_per_episode} model calls per episode against {policy.llm_calls}. Per thousand episodes that is {compare.cost_per_1000_agent|usd} for the agent against {compare.cost_per_1000_caap|usd} for the policy, synthesis only. The synthesis cost {synthesis.usd|usd} and {synthesis.minutes|min} once, and it breaks even after {compare.breakeven_episodes_time|pos} episodes on time. *(only if `bench.rows`)* B: the coders compared on the same loop. [Point at the table and read the row that matters: iterations, minutes, dollars per working policy.] And the no-model row: the scripted seed policy scores {bench.seed_policy.success} of {bench.seed_policy.total} at {bench.seed_policy.cycle_s} seconds, against {policy.sim_success} of {policy.sim_total} for the final policy. If a baseline wins a row, the table shows it.
+  > Measured, not claimed. A: the same model steering the arm live, against its own frozen code. {agent.median_wall_s} seconds per successful episode against {policy.median_time_s}, a multiple of {compare.speedup|x}. {agent.calls_per_episode} model calls per episode against {policy.llm_calls}. Per thousand episodes that is {compare.cost_per_1000_agent|usd} for the agent against {compare.cost_per_1000_caap|usd} for the policy, synthesis only. The synthesis cost {synthesis.usd|usd} and {synthesis.minutes|min} once, and it breaks even after {compare.breakeven_episodes_time|pos} episodes on time. *(only if `supervisor.takeovers`)* The supervisor rescued {supervisor.rescued} of {supervisor.takeovers} takeovers. *(only if `bench.rows`)* B: the coders compared on the same loop. [Point at the table and read the row that matters: iterations, minutes, dollars per working policy.] And the no-model row: the scripted seed policy scores {bench.seed_policy.success} of {bench.seed_policy.total} at {bench.seed_policy.cycle_s} seconds, against {policy.sim_success} of {policy.sim_total} for the final policy. If a baseline wins a row, the table shows it.
 
-  Binds to: `{agent.median_wall_s}`, `{policy.median_time_s}`, `{compare.speedup}`, `{agent.calls_per_episode}`, `{policy.llm_calls}`, `{compare.cost_per_1000_agent}`, `{compare.cost_per_1000_caap}`, `{synthesis.usd}`, `{synthesis.minutes}`, `{compare.breakeven_episodes_time}`, `{bench.seed_policy.success}`, `{bench.seed_policy.total}`, `{bench.seed_policy.cycle_s}`, `{policy.sim_success}`, `{policy.sim_total}`
+  Binds to: `{agent.median_wall_s}`, `{policy.median_time_s}`, `{compare.speedup}`, `{agent.calls_per_episode}`, `{policy.llm_calls}`, `{compare.cost_per_1000_agent}`, `{compare.cost_per_1000_caap}`, `{synthesis.usd}`, `{synthesis.minutes}`, `{compare.breakeven_episodes_time}`, `{supervisor.rescued}`, `{supervisor.takeovers}`, `{bench.seed_policy.success}`, `{bench.seed_policy.total}`, `{bench.seed_policy.cycle_s}`, `{policy.sim_success}`, `{policy.sim_total}`, `{supervisor.policy_success}`, `{supervisor.episodes}`, `{supervisor.backend}`, `{supervisor.usd_per_takeover}`, `{supervisor.usd_per_episode}`
 
 ### Slide 6: Responsible
 
@@ -335,9 +352,9 @@ Time windows come from plan section 9 and add up to 5:00. The demo slide gets 90
 - Criterion chip: **Responsible design**
 - Title: **Guardrails at every step**
 - Six cards (3 x 2), numbered 01 to 06, the same six items as section 1.8.
-- Speaker notes (67 spoken words at the fixture's values; about 29 s at 140 words per minute):
+- Speaker notes (63 spoken words at the fixture's values; about 27 s at 140 words per minute):
 
-  > Guardrails at every step. Generated code runs only in an allow-list sandbox, every motion is validated and can be refused before it reaches the arm, and a policy must clear the simulation gate before it touches the robot. There is a keyboard e-stop and a human reset key. The final policy makes {policy.llm_calls} LLM calls, so it is fixed code you can audit. Closed-model use is disclosed.
+  > Guardrails at every step. Generated code runs only in an allow-list sandbox, every motion can be refused before it reaches the arm, and a policy must clear the simulation gate first. A keyboard e-stop, and a human key before every takeover on the arm. The final policy makes {policy.llm_calls} LLM calls, so it is fixed code you can audit. Closed-model use is disclosed.
 
   Binds to: `{policy.llm_calls}`
 
@@ -363,7 +380,7 @@ Time windows come from plan section 9 and add up to 5:00. The demo slide gets 90
 
   Binds to: `{synthesis.minutes}`, `{synthesis.usd}`
 
-Total: 599 spoken words (562 without table B), about 257 s at 140 words per minute, plus the clips playing on slide 3. That fits 5:00 with a few seconds to spare.
+Total: 596 spoken words (559 without table B), about 256 s at 140 words per minute, plus the clips playing on slide 3. That fits 5:00 with a few seconds to spare. The supervisor line on slide 5 adds 7 words when it shows.
 
 
 ## 5. Q&A cheat sheet
@@ -373,6 +390,11 @@ Honest answers to the questions judges are likely to ask (plan sections 1, 7.2, 
 **Will it overfit to one task?**
 It is a compiler for cells, not a general policy. I measured one task, `{task.name}`, and claim nothing beyond it. A new task is a new YAML file and a new synthesis run. The roadmap is a held-out-seed evaluation.
 
+**What happens when the policy meets something it has never seen?**
+The policy is fixed code, so it cannot invent a new plan. It returns `failed` with a reason, crashes, runs out of time, or says `done` while the task is not done. Then a supervisor model can take over the same episode where the arm stopped. By default that is Nemotron 3.5 Super VL on Nebius Token Factory. It reads the policy's code, the reason, the log and a fresh camera picture, and says in one sentence what went wrong. Then it writes a few lines of code at a time, until the environment says the task is done or the limit is reached (8 turns or 180 seconds: `MAX_TURNS` and `MAX_S` in `caap/supervisor_types.py`). On the real arm a person presses `s` before every takeover.
+If `/results` shows the supervisor card: the policy alone finished {supervisor.policy_success} of {supervisor.episodes} episodes ({supervisor.backend}), and the supervisor rescued {supervisor.rescued} of {supervisor.takeovers} takeovers. If it does not: "No episode in this report was taken over, so I have no rescue numbers to quote."
+The supervisor can be another model (`--supervisor <model key>`) or any class with `take_over(case)`, so a VLA could take that place. I have not tried one.
+
 **Why not a VLA (vision-language-action model)?**
 VLAs typically need many teleoperated demonstrations to train and their behaviour is opaque. CaaP needs no demonstrations and produces code a person can read, diff and veto. I did not test a VLA, so I make no claim about generality against one.
 
@@ -380,7 +402,7 @@ VLAs typically need many teleoperated demonstrations to train and their behaviou
 Same model, same Skills API, same sandbox and safety layer, and the speed scale is set to match the policy run. Each turn the agent sees the newest camera image and a short history of its own attempts. It gets up to {agent.rows[0].notes.max_turns|pos} turns or {agent.rows[0].notes.wall_cap_s|pos} s per episode, and the environment, never the model, decides when the cube is in the bowl. It had {agent.successes} successes in {agent.episodes} episodes ({agent.backend}). Every row carries its seed or placement label, the prompt and code are public in the repository, and the rows are on `/results`. If the agent had won a row, the table would show it.
 
 **Why is the dollar gap per episode small?**
-With cheap open models the per-episode dollars are small on both sides ({agent.usd_per_episode|usd} against {policy.usd_per_episode|usd}), so I lead with seconds, no LLM at run time, cost per 1,000 episodes ({compare.cost_per_1000_agent|usd} against {compare.cost_per_1000_caap|usd}, synthesis only) and break-even after {compare.breakeven_episodes_time|pos} episodes on time. The projection at a frontier model's list price is labelled as a projection.
+With cheap open models the per-episode dollars are small on both sides ({agent.usd_per_episode|usd} against {policy.usd_per_episode|usd}), so I lead with seconds, no LLM in the policy, cost per 1,000 episodes ({compare.cost_per_1000_agent|usd} against {compare.cost_per_1000_caap|usd}, synthesis only) and break-even after {compare.breakeven_episodes_time|pos} episodes on time. The projection at a frontier model's list price is labelled as a projection.
 
 **How does it compare with other coders, and with closed models?**
 If `/results` shows table B (a `bench` block in `report.json`): each row is one run of the same loop with that coder. Read the rows for `{bench.rows[model_key=nemotron_super_vl_nebius].model_key}` and `{bench.rows[model_key=claude_sonnet].model_key}`: dollars per working policy {bench.rows[model_key=nemotron_super_vl_nebius].usd_per_policy|usd} against {bench.rows[model_key=claude_sonnet].usd_per_policy|usd}, iterations {bench.rows[model_key=nemotron_super_vl_nebius].median_iters} against {bench.rows[model_key=claude_sonnet].median_iters}, latency per call {bench.rows[model_key=nemotron_super_vl_nebius].median_latency_s|s} against {bench.rows[model_key=claude_sonnet].median_latency_s|s}. Say plainly which side wins each column, and that each row rests on `runs` runs (Passed shows how many).
@@ -403,10 +425,11 @@ The pitch runs from recorded video; the live arm run is at my table. The fallbac
 Every number on the page, the slides and the form is read from one file, `report.json`, which `caap report` writes from the run's own records. You can open it at `/data/report.json` on this site. The per-call records (`llm.jsonl`) and the episode records exist for the same run and I can show them. The footer lists any note the report made, for example where the agent episodes came from. If the banner says ILLUSTRATIVE DATA, you are looking at a layout preview, not results.
 
 **Is the final policy deterministic?**
-The code path is: a frozen file with {policy.llm_calls} LLM calls, so the same inputs give the same commands. The physical world still varies: on the real arm it succeeded {policy.real_success} of {policy.real_total|pos}.
+The code path is: a frozen file with {policy.llm_calls} LLM calls, so the same inputs give the same commands. The physical world still varies: on the real arm it succeeded {policy.real_success} of {policy.real_total|pos}. The supervisor is not deterministic: it is a model that writes new code for the one episode the policy could not finish. Its rescue never counts as the policy's success, and `--supervisor none` switches it off.
 
 **What is the safety story if the LLM writes bad code?**
 Generated code runs only inside an AST allow-list sandbox, in a separate process with a timeout (`tests/test_sandbox.py`). Every motion is validated and refused with a reason before it reaches the arm. A policy must clear the simulation gate before it may touch the robot. There is a keyboard e-stop, a tracking-error watchdog and a human reset key on every real trial.
+The supervisor's code is the one exception to the gate: it is written live, so it has not been through the simulation gate. It passes the same sandbox, the same motion checks and the same safety layer. On the real arm it moves at half speed at most, a person presses `s` before every takeover, and nobody continues after an emergency stop.
 
 **Why more than one model?**
 Different jobs: a vision-capable coder and judge, and (if the models table lists it) a fast text-only role. If table B exists, the other coders are the comparison. Swapping the coder is one flag.
@@ -415,7 +438,7 @@ Different jobs: a vision-capable coder and judge, and (if the models table lists
 Only what the models table lists as "Closed: benchmark baseline only": they appear in the coder comparison (one `caap run --coder <key>` per model) and never in the product path. If the table lists none, say that no closed model ran in the measured runs. Claude Code wrote the repository and Lovable generated this page and deck; neither is in the product path.
 
 **What does it cost to run?**
-At run time, {policy.usd_per_episode|usd} and {policy.llm_calls} LLM calls per episode. One-time synthesis: {synthesis.usd|usd}, {synthesis.minutes|min}, {synthesis.llm_calls} calls.
+At run time the policy costs {policy.usd_per_episode|usd} and makes {policy.llm_calls} LLM calls per episode. A takeover by the supervisor costs extra, because a model writes code again. If `/results` shows the supervisor card, that was {supervisor.usd_per_takeover|usd} per takeover, or {supervisor.usd_per_episode|usd} spread over every episode. One-time synthesis: {synthesis.usd|usd}, {synthesis.minutes|min}, {synthesis.llm_calls} calls.
 
 **What is next?**
 Test the hypothesis with integrators, evaluate on RoboLab-120 with held-out seeds, add arms, and add tasks (a new task is a new YAML file).
@@ -441,13 +464,13 @@ Adapted from plan Appendix D. They are written to be pasted into the form at 14:
 >
 > **Would they pay?** Unknown. I have not tested willingness to pay; my pricing idea, a per-cell licence or usage-based synthesis, is a hypothesis.
 >
-> **What I built.** CaaP turns a task sentence into one reviewable Python policy for an SO-101 robot arm. Nemotron 3.5 Super VL on Nebius Token Factory writes the code; {policy.sim_total} simulated rollouts and a real trial with camera feedback test and revise it; a speed phase tightens it. The final policy runs with {policy.llm_calls} LLM calls. Against the same model steering the arm live ({agent.backend}, {agent.successes} of {agent.episodes} successful), the frozen policy took {policy.median_time_s} s and {policy.usd_per_episode|usd} per episode against {agent.median_wall_s} s and {agent.usd_per_episode|usd}, and it repaid its {synthesis.minutes|min} and {synthesis.usd|usd} of synthesis after {compare.breakeven_episodes_time|pos} episodes on time and {compare.breakeven_episodes_usd|pos} on cost.
+> **What I built.** CaaP turns a task sentence into one reviewable Python policy for an SO-101 robot arm. Nemotron 3.5 Super VL on Nebius Token Factory writes the code; {policy.sim_total} simulated rollouts and a real trial with camera feedback test and revise it; a speed phase tightens it. The final policy runs with {policy.llm_calls} LLM calls. If it cannot finish an episode, a supervisor model can take over where the arm stopped, and that rescue never counts as the policy's success. Against the same model steering the arm live ({agent.backend}, {agent.successes} of {agent.episodes} successful), the frozen policy took {policy.median_time_s} s and {policy.usd_per_episode|usd} per episode against {agent.median_wall_s} s and {agent.usd_per_episode|usd}, and it repaid its {synthesis.minutes|min} and {synthesis.usd|usd} of synthesis after {compare.breakeven_episodes_time|pos} episodes on time and {compare.breakeven_episodes_usd|pos} on cost.
 >
 > **Why this could be a company.** Every cell an integrator ships is a program someone must write and maintain; CaaP makes the first working version fast and leaves auditable code. The next step is to test the willingness-to-pay hypothesis with integrators.
 
 ### D2. Models and Token Factory use
 
-> - `{models[key=nemotron_super_vl_nebius].id}`: policy coder (writes and revises the code), vision judge (reads before and after camera images and returns a JSON verdict) and controller of the live-agent baseline. Chosen because it takes images and costs {models[key=nemotron_super_vl_nebius].price_in|usd} in and {models[key=nemotron_super_vl_nebius].price_out|usd} out per 1M tokens.
+> - `{models[key=nemotron_super_vl_nebius].id}`: policy coder (writes and revises the code), vision judge (reads before and after camera images and returns a JSON verdict) and controller of the live-agent baseline. It is also the default supervisor: when the frozen policy cannot finish an episode, it reads the code, the reason, the log and a fresh camera picture, and writes the code to finish it. Chosen because it takes images and costs {models[key=nemotron_super_vl_nebius].price_in|usd} in and {models[key=nemotron_super_vl_nebius].price_out|usd} out per 1M tokens.
 > - `{models[key=nemotron_lightning_nebius].id}`: the fast role, failure triage and lesson-note deduplication. **Verify against the `purpose` field of `llm.jsonl` before you submit; say only what the code actually did, and delete the bullet if the model was not used.**
 > - `{manual.coder_alt_id}`: fallback coder and open-model comparison point, used because {manual.coder_alt_reason}. (Delete this bullet if it was not used.)
 > - ONLY IF a closed model is in the models table: `{models[open_weights=false].id}` (and `{manual.gpt_id}` if it was run), benchmark baselines only, run as `caap run --coder <key>` for the coder comparison. Never in the default product path. If none is listed, write instead: "No closed model was used."
@@ -465,17 +488,19 @@ Adapted from plan Appendix D. They are written to be pasted into the form at 14:
 >
 > (C) ONLY IF `/results` shows table B. Coders compared, one run each with the same task, seeds and flags (Passed shows the number of runs): `{bench.rows[model_key=nemotron_super_vl_nebius].model_key}` {bench.rows[model_key=nemotron_super_vl_nebius].passed} of {bench.rows[model_key=nemotron_super_vl_nebius].runs} passed, {bench.rows[model_key=nemotron_super_vl_nebius].median_iters} iterations, {bench.rows[model_key=nemotron_super_vl_nebius].median_minutes|min}, {bench.rows[model_key=nemotron_super_vl_nebius].usd_per_policy|usd}, {bench.rows[model_key=nemotron_super_vl_nebius].median_latency_s|s} per call; `{bench.rows[model_key=claude_sonnet].model_key}` {bench.rows[model_key=claude_sonnet].passed} of {bench.rows[model_key=claude_sonnet].runs} passed, {bench.rows[model_key=claude_sonnet].median_iters} iterations, {bench.rows[model_key=claude_sonnet].median_minutes|min}, {bench.rows[model_key=claude_sonnet].usd_per_policy|usd}, {bench.rows[model_key=claude_sonnet].median_latency_s|s} per call. Add one line per further row. If another coder wins a column, say so.
 >
+> (D) ONLY IF the report has `supervisor`. The policy alone finished {supervisor.policy_success} of {supervisor.episodes} episodes ({supervisor.backend}), and the supervisor rescued {supervisor.rescued} of {supervisor.takeovers} takeovers, at {supervisor.median_s|s} (median) and {supervisor.usd_per_takeover|usd} per takeover, which is {supervisor.usd_per_episode|usd} spread over every episode. The policy's numbers in (A) never include a rescue.
+>
 > Control: ONLY IF table B has Nemotron at two reasoning efforts: low against high: {manual.reasoning_numbers}. Adaptation: swap the coder with one flag (`caap run --coder <key>`); no fine-tuning.
 >
 > Proof: {manual.site_url}/results and {manual.site_url}/data/report.json.
 
 ### D4. Responsible design (optional field; fill it)
 
-> Generated code runs only inside an AST allow-list sandbox in a separate process with a timeout. Every motion is validated and refused with a reason before it reaches the arm. A policy must clear the simulation gate before it may touch the robot. There is a keyboard e-stop, a tracking-error watchdog and a human reset key on every real trial. The final policy makes {policy.llm_calls} LLM calls, so it is fixed code you can audit. Baselines use the same model, API and safety layer. Failures are reported and closed-model use, if any, is disclosed.
+> Generated code runs only inside an AST allow-list sandbox in a separate process with a timeout. Every motion is validated and refused with a reason before it reaches the arm. A policy must clear the simulation gate before it may touch the robot. There is a keyboard e-stop, a tracking-error watchdog and a human reset key on every real trial. The final policy makes {policy.llm_calls} LLM calls, so it is fixed code you can audit. If it cannot finish an episode, a supervisor model may continue through the same sandbox, motion checks and safety layer. Its code has not been through the simulation gate, so on the arm it moves at half speed at most, only after a person presses a key, and never after an emergency stop. Baselines use the same model, API and safety layer. Failures are reported and closed-model use, if any, is disclosed.
 
 ### D5. NVIDIA Nemotron bounty (read the field text first; no rules were found online)
 
-> Nemotron 3.5 Super VL is coder, vision judge and agent controller on Token Factory; Nemotron 3.5 Lightning is the fast role (delete this clause if the models table does not list it). ONLY IF table B has the two reasoning rows: measured effect of reasoning effort on iterations, latency and dollars: {manual.reasoning_numbers}. Full per-model usage is in `llm.jsonl`.
+> Nemotron 3.5 Super VL is coder, vision judge and agent controller on Token Factory; Nemotron 3.5 Lightning is the fast role (delete this clause if the models table does not list it). Nemotron 3.5 Super VL is also the default supervisor: it reads a stuck policy's code and a fresh camera picture, says in one sentence what went wrong, and writes the code to finish the episode. ONLY IF table B has the two reasoning rows: measured effect of reasoning effort on iterations, latency and dollars: {manual.reasoning_numbers}. Full per-model usage is in `llm.jsonl`.
 
 ### Pitch Slides field
 
@@ -494,9 +519,10 @@ The copy was written from the plan and the repository as they stood on 2 Dec 202
 3. **Fair baseline.** The live agent used the same model, Skills API, sandbox, safety layer and speed scale as the policy runs (`caap baseline agent --model` and `--speed-scale` set these). Check that `agent.model_key` is the coder's key, and that the agent's `--speed-scale` equals the policy run's. The limits come from the agent's own rows (`agent.rows[0].notes`): check they are the ones you meant.
 4. **The fast role.** "Failure triage and lesson-note deduplication" for Nemotron 3.5 Lightning is from the plan's draft. Check `llm.jsonl` for what that model was actually asked to do; if it was unused, drop the sentence.
 5. **Safety claims.** The AST allow-list sandbox (`tests/test_sandbox.py` passes), the simulation gate (exit code 3 for an unvalidated policy), the keyboard e-stop, the tracking-error watchdog and the human reset key all exist and were active during the real trials.
-6. **No LLM at run time.** `policy.llm_calls` is 0, and `caap sim run` of the final policy works with the network off (the plan's fresh-clone check at 14:20).
+6. **No LLM in the policy.** `policy.llm_calls` is 0, and `caap sim run` of the final policy works with the network off (the plan's fresh-clone check at 14:20).
 7. **Closed models.** No closed model is in the default chain of `config/models.yaml`; Claude and GPT, if used at all, ran only as `caap run --coder <key>` comparison runs.
 8. **The real arm.** Quote `policy.real_success` of `policy.real_total` as it is. Do not write "reliable" if it is low; the table shows failures on purpose.
 9. **External facts.** Open the IFR PDF and find 603,307 (section 0). The Shah and AMP1 figures were read at their sources on 2 Dec 2026.
 10. **Repository and credits.** `rokbenko/caap` is public and its README carries the credits that the page repeats (Apple's AMP1 ideas with no Apple code, Poke & Wiggle, Code as Policies, CaP-X, LeRobot, quackd as a pre-existing dependency, MuJoCo Menagerie).
 11. **Table B, if you typed one.** Both rows come from runs with the same commit and the same flags, `runs` and `passed` say how many runs there were, and every number was read from a run's own files (recipe in [CHECKLIST.md](CHECKLIST.md) section F). A failed run stays in the table.
+12. **Supervisor.** Say it only if the final code has it: `caap real run --help` lists `--supervisor`, the default is Nemotron 3.5 Super VL on Nebius Token Factory, `--supervisor none` switches it off, and on the arm the `s` key before every takeover, the half-speed limit and "no takeover after an emergency stop" were checked. If one of these is missing, delete its sentences (search `src/content/*.ts` and sections 5 and 6 for "supervisor", "takeover" and "takes over"). Quote a rescue only if `report.json` has `supervisor`: it is null when no episode was taken over. `supervisor.episodes` counts every policy episode of that run folder and backend, so it can differ from `policy.real_total`. If `supervisor.model_key` is a closed model, "never in the product path" is false. No VLA has been tried, so never claim one.
