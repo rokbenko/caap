@@ -2,6 +2,8 @@
 
 # CaaP: Code as a Policy
 
+**3rd place among all submissions at the [Accel AI Innovate: Berlin](https://builderbase.com/event/accel-ai-innovate-berlin) hackathon, 2 December 2026**
+
 ### The model writes the policy. The robot runs the code.
 
 **Written by a model you can own. Run with no model at all.**
