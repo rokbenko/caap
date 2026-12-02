@@ -1027,6 +1027,11 @@ class RealBackend:
                 "cube_in_bowl is inferred from the grip history (held, then released over the taught "
                 f"bowl): {why}. Your y/n verdict decides.",
             )
+        return self.released_over_bowl()
+
+    def released_over_bowl(self) -> bool:
+        """The grip history of this episode: something was held, and the jaws let go of it over the taught
+        BOWL. Nothing moves and no camera is asked."""
         if not self._held_seen or self._release_xy is None:
             return False
         try:
@@ -1189,11 +1194,13 @@ class RealBackend:
         obs = self._read_obs()
         self.safety.reset_reference(obs)
 
-    def clear_stop(self) -> None:
-        """Operator acknowledged a stop: clear the latch, re-anchor on where the arm is."""
+    def clear_stop(self, only: str | None = None) -> None:
+        """Operator acknowledged a stop: clear the latch, re-anchor on where the arm is. ``only`` names
+        the one trip reason that may be cleared; everything else then stays latched or counted."""
         self._need_control()
-        self.safety.rearm(self.read_joints())
-        self.safety.estop.arm()
+        self.safety.rearm(self.read_joints(), only=only)
+        if only is None:
+            self.safety.estop.arm()
 
     def go_to_pose(self, name: str, *, speed_scale: float | None = None) -> Arm:
         pose = self.poses.get(name)

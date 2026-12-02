@@ -31,8 +31,9 @@ from caap.events import (
 from caap.exitcodes import Exit
 from caap.loop_types import OperatorQuit, RunResult
 from caap.orchestrator import LoopDeps, LoopOptions, parse_deadline, run_loop
-from caap.real_runner import RealTrialRunner, missing_poses
+from caap.real_runner import RealTrialRunner, StoppableLLM, missing_poses
 from caap.records import append_jsonl
+from caap.supervisor_types import MAX_S, MAX_TURNS
 from caap.types import SafetyStop
 
 PHASES = ("correctness", "real", "speed")
@@ -70,6 +71,7 @@ class Factories:
     make_skills: Callable[..., Any] | None = None  # (cfg, backend) -> (backend -> Skills)
     make_host: Callable[..., Any] | None = None  # () -> PolicyHost
     ask: Callable[..., Any] | None = None  # (bus) -> ask(keys, message)
+    make_supervisor: Callable[..., Any] | None = None  # (spec, cfg, make_llm) -> Supervisor | None
     now: Callable[[], datetime] = datetime.now
     notes_path: Path | None = None  # default: memory/notes.md in the repo
 
@@ -234,7 +236,7 @@ def _default_ask(bus: EventBus) -> Callable[..., Any]:
     from caap.ui.keys import prompt_operator, read_key
 
     def fresh(keys: Any, **kw: Any) -> Any:
-        if "r" in keys:  # the prompt that moves the arm; a verdict typed early is harmless
+        if "r" in keys or "s" in keys:  # the prompts that move the arm; a verdict typed early is harmless
             _drop_typed_ahead()
         return read_key(keys, **kw)
 
@@ -491,6 +493,33 @@ def _refuse_real(console: Any, why: str) -> int:
 
 
 # -------------------------------------------------------------------------------- `caap real run`
+def _load_supervisor(spec: str | None, cfg: Config, f: Factories, live: dict[str, Any], out: Any) -> Any:
+    """Who may take over when the policy cannot finish, or None. Called before the arm connects: a spec that
+    cannot be used is a ConfigError (exit 2), a missing key is one warning and a run without a supervisor.
+    The model client is only built when a takeover starts. `none` does not even import a supervisor."""
+    if (spec or "").strip().lower() in ("", "none", "off"):
+        return None
+
+    def make_llm(model_cfg: Config) -> Any:
+        llm = (f.make_llm or _default_make_llm)(model_cfg, live.get("run_dir"), live.get("bus"))
+        return StoppableLLM(llm, live.get("backend"))
+
+    load = f.make_supervisor
+    if load is None:
+        try:
+            from caap.supervisor import load_supervisor as load
+        except ImportError as exc:
+            out.warn(f"Running WITHOUT a supervisor: {exc}")
+            return None
+    try:
+        return load(spec, cfg, make_llm)
+    except ConfigError as exc:
+        if not any(cls.__name__ == "SupervisorKeyMissing" for cls in type(exc).__mro__):
+            raise
+        out.warn(f"Running WITHOUT a supervisor: {exc}. A trial the policy cannot finish just counts as failed.")
+        return None
+
+
 def execute_real_run(
     opts: Any,
     policy: Path,
@@ -500,10 +529,14 @@ def execute_real_run(
     factories: Factories | None = None,
     *,
     judge: bool = False,
+    supervisor: str | None = "none",
+    supervisor_turns: int = MAX_TURNS,
+    supervisor_s: float = MAX_S,
 ) -> int:
-    """Run a sim-validated policy on the arm for N trials. No LLM writes anything here, and by
-    default none is called at all: the operator's y/n is the verdict. `judge=True` adds an advisory
-    vision verdict per trial (tokens and time; the policy itself still makes no LLM call)."""
+    """Run a sim-validated policy on the arm for N trials. The policy makes no LLM call, and the
+    operator's y/n is the verdict. `judge=True` adds an advisory vision verdict per trial (tokens and
+    time). `supervisor` ("auto", a model key, "module:factory") may continue an episode the policy could
+    not finish, each time only after the operator pressed s; "none" guarantees that it calls no model."""
     f = factories or Factories()
     from caap.ui.console import make_console
 
@@ -541,6 +574,16 @@ def execute_real_run(
     why = real_refusal(f)
     if why is not None:  # before anything connects, and whatever --yes says
         return _refuse_real(console, why)
+
+    from caap.commands.robot_cmds import Out, _run_session
+
+    out = Out(opts)
+    live: dict[str, Any] = {}  # what a takeover needs and only exists once the run is on
+    try:
+        helper = _load_supervisor(supervisor, cfg, f, live, out)
+    except ConfigError as exc:
+        _error(console, "Cannot use this supervisor", str(exc), "--supervisor none runs the policy alone")
+        return int(Exit.USAGE)
     if not yes and _interactive():
         import typer
 
@@ -548,14 +591,15 @@ def execute_real_run(
             console.print("Cancelled: nothing moved.")
             return int(Exit.OK)
 
-    from caap.commands.robot_cmds import Out, _run_session
-
-    out = Out(opts)
     notices = _ArmNotices(out)
     backend = (f.make_backend or _default_make_backend)(opts, notices, speed_scale)
 
     def body(connected: Any) -> dict[str, Any]:
-        code = _real_trials(opts, console, cfg, task, policy, src, trials, f, connected, notices, judge=judge)
+        live["backend"] = connected
+        code = _real_trials(
+            opts, console, cfg, task, policy, src, trials, f, connected, notices, judge=judge,
+            supervisor=helper, supervisor_turns=supervisor_turns, supervisor_s=supervisor_s, live=live,
+        )  # fmt: skip
         return {"exit_code": code}
 
     return _run_session(out, backend, body, command="real run", camera=True)
@@ -574,15 +618,22 @@ def _real_trials(
     notices: _ArmNotices | None = None,
     *,
     judge: bool = False,
+    supervisor: Any = None,
+    supervisor_turns: int = MAX_TURNS,
+    supervisor_s: float = MAX_S,
+    live: dict[str, Any] | None = None,
 ) -> int:
     from caap.ui.renderers import make_renderer
 
     run_dir = paths.new_run_dir("real-" + task.name)
+    (run_dir / "policy.py").write_text(src, encoding="utf-8", newline="\n")  # `caap report` matches its hash
     renderer = make_renderer(opts, console, run_dir=run_dir)
     writer = JsonlWriter(run_dir / "events.jsonl")
     bus = EventBus([renderer, writer])
+    if live is not None:
+        live.update(run_dir=run_dir, bus=bus)
     version = policy_version(policy)
-    successes = 0
+    successes = supervised = rescued = 0
     stopped = ""
     try:
         if notices is not None:
@@ -602,6 +653,14 @@ def _real_trials(
             )
         )
         bus.publish(PhaseStarted(name="real", index=1, total=1))
+        if supervisor is not None:
+            bus.publish(
+                Notice(
+                    level="info",
+                    message=f"Supervisor: {supervisor.name}. It only takes over when the policy cannot finish "
+                    "AND you press s.",
+                )
+            )
         import caap.prompts as prompts_mod
 
         llm = None
@@ -618,20 +677,29 @@ def _real_trials(
             task_text=task.text,
             judge=judge_ok,
             timeout_s=_episode_timeout(cfg),
+            supervisor=supervisor,
+            supervisor_turns=supervisor_turns,
+            supervisor_s=supervisor_s,
+            bus=bus,
+            on_takeover=lambda line: append_jsonl(run_dir / "supervisor.jsonl", line),
         )
         durations: list[float] = []
         for index in range(1, trials + 1):
             try:
                 trial = runner.run_trial(src, version=version, index=index, budget=trials)
-            except OperatorQuit:
+            except OperatorQuit as quit_:
                 stopped = "operator"
-                break
+                trial = getattr(quit_, "trial", None)  # q after the policy had failed: that trial counts
             except SafetyStop as stop:
                 stopped = "estop"
                 bus.publish(Notice(level="error", message=f"safety stop: {stop}"))
+                trial = getattr(stop, "trial", None)  # so does a trial that a takeover had begun to finish
+            if trial is None:
                 break
             if trial.record is not None:  # caap report reads the real episodes from here
                 append_jsonl(run_dir / "episodes.jsonl", trial.record)
+                supervised += int(trial.record.supervisor is not None)
+                rescued += int(trial.record.rescued)
             successes += int(trial.success)
             if trial.success and trial.duration_s:
                 durations.append(trial.duration_s)
@@ -650,14 +718,27 @@ def _real_trials(
                     segments=dict(trial.segments),
                 )
             )
-        ok = successes > 0 and not stopped
+            if stopped:
+                break
+        ok = successes > 0 and not stopped  # the policy alone: a rescue never makes it look better
         median = sorted(durations)[len(durations) // 2] if durations else None
+        message = (
+            f"{successes} of {trials} by the policy alone, {rescued} more with the supervisor"
+            if supervised
+            else f"{successes} of {trials} real trials succeeded"
+        )
         bus.publish(
             RunFinished(
                 ok=ok,
                 policy_path=str(policy),
-                totals={"real_success": successes, "real_total": trials, "median_time_s": median},
-                message=f"{successes} of {trials} real trials succeeded" + (f" ({stopped})" if stopped else ""),
+                totals={
+                    "real_success": successes,
+                    "real_total": trials,
+                    "median_time_s": median,
+                    "rescued": rescued,
+                    "supervised": supervised,
+                },
+                message=message + (f" ({stopped})" if stopped else ""),
             )
         )
         if stopped == "estop":
