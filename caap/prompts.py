@@ -11,6 +11,7 @@ and returns "line N: ..." messages); tests keep the two in sync."""
 
 from __future__ import annotations
 
+import ast
 import re
 from typing import Any, Mapping, Sequence
 
@@ -537,6 +538,7 @@ Units: metres, degrees, seconds. Base frame: x forward, y left, z up. The grippe
 API: {skills_docstrings}
 Rules: call s.look() before s.detect_cube(); a Refusal from s.plan() gives reason and step, so repair it. You have {max_turns} turns and {max_s} seconds.
 Code rules: `math` is already imported; no other imports; no while loops (use `for _ in range(n)`); no names or attributes that start with an underscore; no .format() (use f-strings). Variables you define stay available on later turns. To see a value next turn, print it or call s.log(...).
+Reply format: first ONE short sentence saying what you will do, then the python block between triple backticks (```python ... ```). Plain text only: no XML, no tool calls, no <invoke> tags.
 """
 
 
@@ -624,9 +626,49 @@ def _normalise(code: str) -> str:
     return code.rstrip() + "\n" if code.strip() else ""
 
 
+_XML_CODE = re.compile(r'<parameter\s+name="code"\s*>(.*?)(?:</parameter>|\Z)', re.DOTALL)
+_LANG_WORD = re.compile(r"^\s*(?:python3?|py)[ \t]*\n", re.IGNORECASE)
+_STRAY_CLOSE = re.compile(r"(?:^|\n)[ \t]*```[ \t]*\Z")
+_CODE_START = re.compile(r"^(?:import |from |PARAMS\b|def )", re.MULTILINE)
+_SKILL_CALL = re.compile(r"\bs\.[a-z_]+\(")
+
+
+def _parses(code: str) -> bool:
+    try:
+        ast.parse(code)
+    except (SyntaxError, ValueError):
+        return False
+    return True
+
+
+def _loose_code(text: str, *, prefer: str | None) -> str:
+    """Code in a reply that has no usable opening fence. Seen from a live Claude endpoint: the
+    opening fence swallowed (`python` then code then a closing fence, or bare code before a closing
+    fence), an XML tool call (<parameter name="code">), and unfenced code."""
+    body = text.strip()
+    xml = _XML_CODE.search(body)
+    if xml and xml.group(1).strip():
+        return _normalise(xml.group(1))
+    stray = _STRAY_CLOSE.search(body)
+    if stray:
+        body = body[: stray.start()]
+    body = _LANG_WORD.sub("", body, count=1)
+    if prefer:  # a whole policy: it starts at the first import, PARAMS or def line
+        start = _CODE_START.search(body)
+        return _normalise(body[start.start() :]) if start and prefer in body else ""
+    lines = body.splitlines()  # a snippet: the longest tail of the reply that parses and calls a skill
+    for first in range(min(len(lines), 12)):
+        candidate = "\n".join(lines[first:])
+        if re.match(r"[\s*_`]*FAIL[\s*_`]*:", candidate, re.IGNORECASE):
+            return ""  # "FAIL: s.look()" parses as an annotation but is a refusal, not code
+        if _SKILL_CALL.search(candidate) and _parses(candidate):
+            return _normalise(candidate)
+    return ""
+
+
 def _code_of(text: str, *, prefer: str | None) -> str:
     """The code in a reply: the LAST python block (preferring one that contains `prefer`), an
-    unterminated final block, or, failing that, bare code that starts at an import or def."""
+    unterminated final block, or, failing that, code without a usable opening fence."""
     blocks = _python_blocks(text, untagged_marker=prefer)
     if blocks:
         if prefer:
@@ -637,11 +679,7 @@ def _code_of(text: str, *, prefer: str | None) -> str:
     opens = list(_OPEN_FENCE.finditer(text))
     if opens:  # the reply was cut off before the closing fence
         return _normalise(text[opens[-1].end() :])
-    if prefer and prefer in text:
-        start = re.search(r"^(?:import |from |PARAMS\b|def )", text, re.MULTILINE)
-        if start:
-            return _normalise(text[start.start() :])
-    return ""
+    return _loose_code(text, prefer=prefer)
 
 
 def _clean_item(text: str, limit: int = 300) -> str:

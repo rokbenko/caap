@@ -36,6 +36,7 @@ TASK_TEXT = "Pick up the cube and put it in the bowl."
 HISTORY_PAIRS = 3  # (snippet, result) pairs kept in the prompt; older ones and every older image are dropped
 RESULT_LINES = 14
 HOME_TOLERANCE_DEG = 4.0
+AGENT_MAX_TOKENS = 2000  # a reply is a few lines of code; reasoning models keep their larger default
 
 NO_CODE_RESULT = "No python block found in your reply. Reply with exactly one ```python block, or FAIL: <reason>."
 
@@ -196,12 +197,15 @@ def run_agent_episode(
     task_text: str = TASK_TEXT,
     exec_timeout_s: float | None = None,
     role: str = "agent",
+    max_tokens: int | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> EpisodeRecord:
     """Run one episode of the live agent and return its EpisodeRecord(mode="agent").
 
     `host` is a caap.policy_host.PolicyHost (start/exec_snippet/stop), `skills` a fresh Skills for
-    this episode and `backend` the RobotBackend it drives. The host is started and stopped here."""
+    this episode and `backend` the RobotBackend it drives. The host is started and stopped here.
+    `max_tokens` caps one reply (None: the model's default); a reply is a few lines of code, so a
+    non-reasoning model should not be allowed thousands of tokens."""
     system = agent_system(task_text, max_turns, wall_cap_s)
     prompt_id = hashlib.sha256(system.encode("utf-8")).hexdigest()[:8]
     real = getattr(backend, "name", "sim") == "real"
@@ -240,7 +244,7 @@ def run_agent_episode(
             )
             messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
             try:
-                reply = llm.chat(role, messages, images=images, purpose="agent")
+                reply = llm.chat(role, messages, images=images, purpose="agent", max_tokens=max_tokens)
             except Exception as exc:  # noqa: BLE001 - the LLM layer already retried and walked its chain
                 ended, error = "llm error", f"LLM failure: {_clip(exc, 300)}"
                 break
@@ -484,6 +488,7 @@ def run_baseline(
     budget_usd: float | None = None,
     max_llm_failures: int = 2,
     usd_spent: Callable[[], float] | None = None,
+    max_tokens: int | None = None,
 ) -> BaselineResult:
     """Run `episodes` episodes on `stack`, one fresh Skills and host each; append every record to
     <run_dir>/episodes.jsonl. Stops early when the dollar budget is spent or the LLM fails
@@ -522,6 +527,7 @@ def run_baseline(
             max_turns=max_turns, wall_cap_s=wall_cap_s, bus=bus, episode=i + 1,
             placement=f"seed{seed}" if stack.name == "sim" else f"placement{i + 1}",
             model_key=model_key, seed=seed if stack.name == "sim" else None, task_text=task_text,
+            max_tokens=max_tokens,
         )  # fmt: skip
         records.append(record)
         if run_dir is not None:

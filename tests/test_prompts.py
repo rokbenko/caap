@@ -309,6 +309,10 @@ def test_agent_system_follows_appendix_c():
         "call s.look() before s.detect_cube()",
         "You have 10 turns and 150 seconds.",
         "s.refine_cube(",
+        # measured on a live Claude endpoint: without this note 3 of 8 replies were XML tool calls
+        # and the rest lost their opening fence; with it all 8 were clean, ~135 tokens each
+        "Reply format: first ONE short sentence saying what you will do, then the python block",
+        "no XML, no tool calls",
     ):
         assert must in text, must
     assert "{" not in text.split("API:")[0], "no unfilled placeholders"
@@ -509,6 +513,44 @@ def test_inline_text_after_the_header_keeps_its_leading_identifier_markup():
 def test_emphasis_is_removed_only_where_it_is_markup(raw, clean):
     _, changes, _ = extract_policy(reply(f"CHANGES:\n- {raw}\nLESSONS:\n- l\n"))
     assert changes == [clean]
+
+
+SWALLOWED = "`" * 3  # a closing fence with no opening one
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # observed from a live Claude endpoint: the opening fence is missing
+        (f"ok = s.look()\nd = s.detect_cube()\nprint(ok, d)\n{SWALLOWED}", "ok = s.look()\nd = s.detect_cube()\nprint(ok, d)\n"),
+        (f'python\ns.mark("detect")\nok = s.look()\n{SWALLOWED}', 's.mark("detect")\nok = s.look()\n'),
+        (f"Looking first.\n\ns.look()\nprint(1)\n{SWALLOWED}", "s.look()\nprint(1)\n"),
+        # observed: an XML tool call instead of a fenced block, repeated and cut off
+        ('<invoke name="python">\n<parameter name="code">s.look()\nprint(2)\n</parameter>\n</invoke>\n<invoke name="python">\n<parameter name="code">s.look()', "s.look()\nprint(2)\n"),
+        ('<invoke name="python">\n<parameter name="code">s.look()\nx = 1', "s.look()\nx = 1\n"),
+        # unfenced code
+        ("s.look()\nprint(3)", "s.look()\nprint(3)\n"),
+    ],
+)
+def test_extract_snippet_survives_a_swallowed_opening_fence(text, expected):
+    assert extract_snippet(text) == (expected, None)
+
+
+def test_extract_snippet_does_not_mistake_prose_or_a_refusal_for_code():
+    assert extract_snippet("I will call s.look() next and then detect the cube.") == (None, None)
+    assert extract_snippet("FAIL: s.look()") == (None, "s.look()")
+    assert extract_snippet("The cube is red.\nFAIL: cannot reach it") == (None, "cannot reach it")
+    assert extract_snippet("Hello") == (None, None)
+    assert extract_snippet(SWALLOWED) == (None, None)
+
+
+def test_extract_policy_survives_a_swallowed_opening_fence():
+    code, changes, lessons = extract_policy(f"python\n{GOOD_POLICY}{SWALLOWED}")
+    assert code == GOOD_POLICY and (changes, lessons) == ([], [])
+    text = f"CHANGES:\n- plan\nLESSONS:\n- l\n\n{GOOD_POLICY}{SWALLOWED}"
+    code, changes, lessons = extract_policy(text)
+    assert code == GOOD_POLICY and changes == ["plan"] and lessons == ["l"]
+    assert check_ast(code) == []
 
 
 def test_fail_reasons_keep_identifiers():

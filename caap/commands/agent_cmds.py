@@ -76,7 +76,7 @@ def baseline_agent(
         raise typer.Exit(int(Exit.USAGE)) from exc
 
     from caap import paths
-    from caap.agent_loop import StackUnavailable, run_baseline
+    from caap.agent_loop import AGENT_MAX_TOKENS, StackUnavailable, run_baseline
     from caap.events import EventBus, JsonlWriter
     from caap.ui import make_renderer
 
@@ -94,6 +94,7 @@ def baseline_agent(
             episodes=episodes, max_turns=max_turns, wall_cap_s=wall_cap, bus=bus, run_dir=run_dir,
             model_key=key, model_text=cfg.describe_model(key), task_text=task.text,
             seed_start=seed_start, budget_usd=budget_usd, usd_spent=lambda: float(getattr(llm, "usd_total", 0.0)),
+            max_tokens=None if cfg.model(key).reasoning else AGENT_MAX_TOKENS,
         )  # fmt: skip
         if result.stopped_by == "llm":
             code = int(Exit.LLM)
