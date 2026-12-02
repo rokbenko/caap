@@ -52,14 +52,14 @@ _TRACEBACK_LINES = 15
 # ---- limits (all documented in tests/test_sandbox_redteam.py) --------------------------------------
 MAX_MESSAGE_CHARS = 256 * 1024  # one protocol line, either direction
 MAX_TOTAL_CHARS = 4 * 1024 * 1024  # everything the child sends during one run or snippet
-MAX_CALLS = 5_000  # skill calls during one run or snippet
+MAX_CALLS = 2_000  # skill calls during one run or snippet (a real policy makes tens)
 MAX_QUEUED_LINES = 1_000  # unread protocol lines before the child counts as flooding
 MAX_ARG_STR = 4_000  # one string argument of a skill call
 MAX_ARG_ITEMS = 2_000  # numbers, strings and containers in one call
 MAX_ARG_DEPTH = 8
-MAX_ABS_NUMBER = 1e9  # metres, degrees, seconds, percent: nothing real comes near this
+MAX_ABS_NUMBER = 1e4  # metres, degrees, seconds, percent: nothing real comes near this (and no 11-day `duration`)
 MAX_OUTPUT_CHARS = 20_000  # what a policy may print during one run or snippet
-MAX_RETURNED_CHARS = 400
+MAX_RETURNED_CHARS = 500  # the verdict of a policy, or the repr of a snippet's last expression
 MAX_ERROR_CHARS = 1_000
 MAX_TRACE_LINE_CHARS = 300
 MAX_LOG_LINES = 400
@@ -67,6 +67,7 @@ MAX_LOG_LINE_CHARS = 500
 MAX_LOG_CHARS = 40_000
 STOP_GRACE_S = 2.0  # how long a policy may keep running after a safety stop
 CHILD_MEMORY_MB = 512  # commit limit of the child (Windows job object)
+CHILD_CPU_S = 600  # CPU seconds before the OS ends a child nobody is waiting for any more (orphan of a crashed parent)
 
 # the only environment variables the child inherits: no API keys, no tokens, no user paths
 _ENV_KEEP = frozenset(
@@ -530,7 +531,10 @@ class PolicyHost:
                 args, kwargs = self._call_arguments(name, data)
                 value = getattr(self._skills, name)(*args, **kwargs)
                 if isinstance(value, PlanResult):
-                    self._issued.add(value)
+                    try:
+                        self._issued.add(value)
+                    except TypeError:  # unhashable field: that plan cannot be executed, the call itself is fine
+                        pass
                 reply.update(ok=True, value=_encode(value))
             except _Rejected as exc:
                 reply.update(ok=False, error=f"argument rejected: {exc}")
@@ -568,11 +572,14 @@ class PolicyHost:
             return
         try:
             data = tele() or {}
-            marks = {
-                _clean(k, 80, one_line=True): float(v)
-                for k, v in list(dict(data.get("marks", {})).items())[:200]
-                if isinstance(v, (int, float)) and math.isfinite(v)
-            }
+            marks: dict[str, float] = {}
+            for key, value in list(dict(data.get("marks", {})).items())[:200]:
+                try:
+                    seconds = float(value)  # numpy scalars too
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(seconds):
+                    marks[_clean(key, 80, one_line=True)] = seconds
             logged = [_clean(x, MAX_LOG_LINE_CHARS, one_line=True) for x in list(data.get("log", []))[-5_000:]]
             refusals = [_clean(x, 80, one_line=True) for x in list(data.get("refusals", []))[:200]]
         except Exception:
@@ -633,10 +640,11 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def _limit_child_resources() -> bool:
-    """Windows: a job object that caps the commit size of this process, allows no other process and turns
-    crash dialogs off. Without it a `[0] * n` hidden behind a variable can take the machine down. Nothing
-    holds on to the handles afterwards. Returns whether the limits are in force."""
+def _limit_child_resources(memory_mb: int = CHILD_MEMORY_MB, cpu_s: float = CHILD_CPU_S) -> bool:
+    """Windows: a job object that caps the commit size and the CPU time of this process, allows no other
+    process and turns crash dialogs off. Without it a `[0] * n` hidden behind a variable can take the
+    machine down, and the child of a crashed parent could spin for ever. Nothing holds on to the handles
+    afterwards. Returns whether the limits are in force."""
     if sys.platform != "win32":
         return False
     try:
@@ -691,10 +699,11 @@ def _limit_child_resources() -> bool:
         if not job:
             return False
         info = Extended()
-        # PROCESS_MEMORY (0x100) | ACTIVE_PROCESS (0x8) | DIE_ON_UNHANDLED_EXCEPTION (0x400)
-        info.BasicLimitInformation.LimitFlags = 0x100 | 0x8 | 0x400
+        # PROCESS_MEMORY (0x100) | ACTIVE_PROCESS (0x8) | DIE_ON_UNHANDLED_EXCEPTION (0x400) | PROCESS_TIME (0x2)
+        info.BasicLimitInformation.LimitFlags = 0x100 | 0x8 | 0x400 | 0x2
         info.BasicLimitInformation.ActiveProcessLimit = 1
-        info.ProcessMemoryLimit = CHILD_MEMORY_MB * 1024 * 1024
+        info.BasicLimitInformation.PerProcessUserTimeLimit = int(cpu_s * 10_000_000)  # 100 ns units
+        info.ProcessMemoryLimit = int(memory_mb) * 1024 * 1024
         if not k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):  # 9 = extended limits
             return False
         if not k32.AssignProcessToJobObject(job, k32.GetCurrentProcess()):
@@ -703,6 +712,10 @@ def _limit_child_resources() -> bool:
         return True
     except Exception:
         return False
+    finally:
+        # leave no ctypes behind for anything that might get hold of sys.modules later
+        for name in [n for n in sys.modules if n in ("ctypes", "_ctypes") or n.startswith("ctypes.")]:
+            sys.modules.pop(name, None)
 
 
 _BLOCKED_EVENT_PREFIXES = (
@@ -813,10 +826,13 @@ def _child_main() -> None:
             raise ValueError(f"argument rejected: the call is larger than {MAX_MESSAGE_CHARS // 1024} KB")
         proto_out.write(message + "\n")
         proto_out.flush()
-        line = proto_in.readline()
-        if not line:
-            os._exit(3)  # the parent is gone
-        reply = json.loads(line)
+        while True:
+            line = proto_in.readline()
+            if not line:
+                os._exit(3)  # the parent is gone
+            reply = json.loads(line)
+            if reply.get("id") == call_id:
+                break  # a reply left over from an interrupted call (MemoryError in readline) is dropped
         if not reply.get("ok"):
             if reply.get("safety"):
                 raise _ChildSafetyStop(reply.get("error", "SafetyStop"))
