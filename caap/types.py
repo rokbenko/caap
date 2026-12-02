@@ -84,6 +84,17 @@ class SceneInfo:
 
 
 @dataclass(frozen=True)
+class CheckResult:
+    """One row of `caap doctor`. Produced by doctor (S1) and hardware checks (S3), rendered by ui (S5)."""
+
+    group: str  # "System" | "Robot and camera" | "Models and keys" | "Simulation"
+    name: str
+    status: Literal["pass", "warn", "fail"]
+    detail: str = ""
+    hint: str = ""  # the next step to fix it
+
+
+@dataclass(frozen=True)
 class LLMResult:
     text: str
     tokens_in: int
