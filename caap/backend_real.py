@@ -1,0 +1,914 @@
+"""RealBackend: the ``RobotBackend`` for the SO-101, a thin synchronous wrapper over quackd's adapter.
+
+quackd's ``quackd_lerobot.real.LeRobotReal`` (pinned: quackd-lerobot 0.34.0, one SO-101 driven on it)
+owns everything hardware: connect retries, the hold on stop (re-send the present position as the
+goal), torque (disabled only by ``let_go()`` at the recorded rest pose), the travel read from the
+calibration file, the per-send step cap (``max_relative_target``), the bus lock and its deadlines.
+This module adds only what quackd lacks, as a layer around it:
+
+* the keyboard e-stop, the tracking watchdog, the episode timeout, the speed scale and the
+  hold-first ordering rule (``caap.safety.SafetyLayer``);
+* a synchronous API (the adapter is asyncio): its loop runs in one dedicated thread;
+* the measured control tick (``dt``), poses, and the perception hooks.
+
+The two private calls of the adapter that make up one control tick are ``_send(goals)`` (one
+``send_action``, clipped to the calibrated travel) and ``_loop_read(registers=False)`` (one
+``get_observation`` that also feeds the adapter's own joint cache and gripper trace, which its
+``holding`` inference reads).  They are the adapter's own per-tick path for a policy segment;
+``send_intent`` would add a verb check, a policy-running refusal and an Ack per call.  Both are
+private, so the adapter version is pinned and ``status()`` reports it.
+
+ORDER OF OPERATIONS (asserted in tests/test_backend_real.py against the real adapter code):
+install the e-stop, ``adapter.connect()`` (LeRobot's ``connect(calibrate=False)``, which re-enables
+torque), ``adapter.stop()`` (read the present position, write it as the goal), then nothing moves
+until the first explicit ``set_joints``/``move_joints``.  ``close()`` returns the arm to the recorded
+rest pose before the adapter releases torque there, and keeps torque everywhere else.
+
+Units: degrees (gripper 0..100), seconds, metres.  Library code never prints: it publishes
+``caap.events.Notice`` through the optional ``publish`` callable.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import concurrent.futures
+import json
+import math
+import os
+import re
+import threading
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Iterator, Mapping
+
+import numpy as np
+import yaml
+
+from caap import paths
+from caap.events import Event, Notice
+from caap.exitcodes import Exit
+from caap.safety import ARM_JOINTS, GRIPPER, SafetyConfig, SafetyLayer, SafetyTrip
+from caap.types import JOINTS, Arm, Detection, SafetyStop, SceneInfo
+
+PINNED_ADAPTER = "0.34.0"
+"""quackd-lerobot version whose private ``_send``/``_loop_read``/``_call`` this module relies on."""
+POSE_NAMES: tuple[str, ...] = ("home", "look", "bowl", "check")
+NOMINAL_DT = 0.02
+GRIPPER_SPEED = 250.0
+"""Gripper units per second at speed scale 1.0 (it is 0..100, not degrees)."""
+DEFAULT_REST_STEP_DEG = 5.0
+"""Step cap of the rest move: quackd's own default (50 deg/s at its 10 Hz re-send)."""
+LOOK_TOLERANCE_DEG = 6.0
+SETTLE_S = 0.4
+
+
+class HardwareError(RuntimeError):
+    """The arm or the camera is missing, busy or failing. The CLI maps it to its exit code."""
+
+    def __init__(self, message: str, exit_code: int = int(Exit.HARDWARE)) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+
+
+# ------------------------------------------------------------------------------------------ config
+def _read_yaml(path: Path) -> dict[str, Any]:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def registry_dir() -> Path:
+    """Where quackd keeps robots.json: $QUACKD_REGISTRY_DIR or ~/.quackd."""
+    return Path(os.environ.get("QUACKD_REGISTRY_DIR") or Path.home() / ".quackd")
+
+
+def read_registry(robot_id: str) -> dict[str, Any]:
+    """The owner's registered arm (address, rest_pose) from quackd's robots.json, or {}."""
+    try:
+        data = json.loads((registry_dir() / "robots.json").read_text(encoding="utf-8"))
+        entry = (data.get("robots") or {}).get(robot_id) or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return entry if isinstance(entry, dict) else {}
+
+
+def _arm_from(value: Any) -> Arm | None:
+    """A pose as stored in YAML (a list in JOINTS order, or a dict) -> Arm, or None."""
+    if value is None:
+        return None
+    if isinstance(value, Mapping):
+        try:
+            return {j: float(value[j]) for j in JOINTS}
+        except (KeyError, TypeError, ValueError):
+            return None
+    try:
+        values = [float(v) for v in value]
+    except (TypeError, ValueError):
+        return None
+    return dict(zip(JOINTS, values)) if len(values) == len(JOINTS) else None
+
+
+@dataclass
+class RealConfig:
+    """Everything the real backend resolves from flags, environment, config/*.yaml and quackd."""
+
+    port: str | None
+    robot_id: str
+    rest_pose: dict[str, float] | None
+    max_step_deg: float
+    rest_step_deg: float
+    camera_index: int | str
+    camera_url: str
+    config_dir: Path
+    so101: dict[str, Any] = field(default_factory=dict)
+    camera: dict[str, Any] = field(default_factory=dict)
+    task: dict[str, Any] = field(default_factory=dict)
+    port_source: str = ""
+
+    @classmethod
+    def load(
+        cls,
+        config_dir: Path | None = None,
+        *,
+        port: str | None = None,
+        robot_id: str | None = None,
+        rest_pose: Mapping[str, float] | None = None,
+        max_step_deg: float | None = None,
+        dotenv: bool = True,
+    ) -> "RealConfig":
+        if dotenv:
+            try:
+                from dotenv import load_dotenv
+
+                load_dotenv(override=False)
+            except Exception:
+                pass
+        cdir = Path(config_dir) if config_dir else paths.config_dir()
+        so101 = _read_yaml(cdir / "so101.yaml")
+        robot = so101.get("robot") or {}
+        rid = robot_id or os.environ.get("CAAP_ROBOT_ID") or robot.get("id") or "arm-01"
+        registry = read_registry(rid)
+        chosen, source = None, ""
+        for value, src in (
+            (port, "--port"),
+            (os.environ.get("CAAP_ROBOT_PORT"), "CAAP_ROBOT_PORT"),
+            (robot.get("port"), "config/so101.yaml"),
+            (registry.get("address"), "quackd robots.json"),
+        ):
+            if value:
+                chosen, source = str(value), src
+                break
+        rest = _arm_from(rest_pose) or _arm_from(robot.get("rest_pose")) or _arm_from(registry.get("rest_pose"))
+        cam = so101.get("camera") or {}
+        index = os.environ.get("CAAP_CAMERA") or cam.get("index", 0)
+        index = int(index) if str(index).isdigit() else str(index)
+        return cls(
+            port=chosen,
+            robot_id=str(rid),
+            rest_pose=rest,
+            max_step_deg=float(max_step_deg if max_step_deg is not None else robot.get("max_relative_target", 10.0)),
+            rest_step_deg=float(os.environ.get("CAAP_REST_STEP_DEG") or robot.get("rest_step_deg") or DEFAULT_REST_STEP_DEG),
+            camera_index=index,
+            camera_url=camera_url(index, cam),
+            config_dir=cdir,
+            so101=so101,
+            camera=_read_yaml(cdir / "camera.yaml"),
+            task=_read_yaml(cdir / "task_pick_place.yaml"),
+            port_source=source,
+        )
+
+
+def camera_url(index: int | str, cam: Mapping[str, Any]) -> str:
+    """The quackd camera url for the arm-mounted webcam: DSHOW, MJPG set before the size."""
+    backend = str(cam.get("backend", "dshow")).lower()
+    query = [
+        "name=wrist",
+        f"width={int(cam.get('width', 1280))}",
+        f"height={int(cam.get('height', 720))}",
+        f"fps={int(cam.get('fps', 30))}",
+        f"fourcc={cam.get('fourcc', 'MJPG')}",
+        f"backend={backend}",
+    ]
+    return f"opencv://{index}?" + "&".join(query)
+
+
+# ------------------------------------------------------------------------------------------- poses
+def load_poses(config_dir: Path | None = None) -> dict[str, Arm | None]:
+    """The taught poses from config/poses.yaml (None = not taught yet)."""
+    data = _read_yaml((Path(config_dir) if config_dir else paths.config_dir()) / "poses.yaml")
+    return {name: _arm_from(data.get(name)) for name in POSE_NAMES}
+
+
+def save_pose(name: str, joints: Mapping[str, float], config_dir: Path | None = None) -> Path:
+    """Write one pose into config/poses.yaml as a list in JOINTS order, keeping every comment."""
+    if name not in POSE_NAMES:
+        raise ValueError(f"pose name must be one of {POSE_NAMES}, got {name!r}")
+    path = (Path(config_dir) if config_dir else paths.config_dir()) / "poses.yaml"
+    values = ", ".join(f"{float(joints[j]):.1f}" for j in JOINTS)
+    new_value = f"[{values}]"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    pattern = re.compile(rf"^({re.escape(name)}:\s*)(\[[^\]]*\]|[^#\s][^#]*?)?(\s*(#.*)?)$")
+    for i, line in enumerate(lines):
+        m = pattern.match(line)
+        if m:
+            tail = m.group(3) or ""
+            lines[i] = f"{name}: {new_value}" + (("    " + tail.strip()) if tail.strip() else "")
+            break
+    else:
+        lines.append(f"{name}: {new_value}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
+# --------------------------------------------------------------------------------------- loop thread
+class _LoopThread:
+    """The adapter's asyncio loop, in one dedicated thread, driven from the caller's thread."""
+
+    def __init__(self) -> None:
+        self.loop = asyncio.new_event_loop()
+        self._ready = threading.Event()
+        self.thread = threading.Thread(target=self._main, name="caap-real-loop", daemon=True)
+        self.thread.start()
+        self._ready.wait(5.0)
+
+    def _main(self) -> None:
+        asyncio.set_event_loop(self.loop)
+        self.loop.call_soon(self._ready.set)
+        try:
+            self.loop.run_forever()
+        finally:
+            try:
+                self.loop.run_until_complete(self.loop.shutdown_asyncgens())
+            except Exception:
+                pass
+            self.loop.close()
+
+    def submit(self, coro: Any) -> "concurrent.futures.Future[Any]":
+        return asyncio.run_coroutine_threadsafe(coro, self.loop)
+
+    def wait(
+        self,
+        fut: "concurrent.futures.Future[Any]",
+        timeout: float | None = None,
+        poll: Callable[[], None] | None = None,
+    ) -> Any:
+        """Wait for a coroutine, waking every 50 ms so Ctrl-C handlers run and ``poll`` can raise
+        (which cancels the coroutine)."""
+        end = None if timeout is None else time.monotonic() + timeout
+        while True:
+            try:
+                return fut.result(0.05)
+            except TimeoutError:
+                if fut.done():  # the coroutine's own TimeoutError
+                    raise
+                try:
+                    if poll is not None:
+                        poll()
+                    if end is not None and time.monotonic() > end:
+                        raise TimeoutError(f"the arm did not answer within {timeout:g} s")
+                except BaseException:
+                    fut.cancel()
+                    raise
+            except BaseException:
+                if not fut.done():
+                    fut.cancel()
+                raise
+
+    def run(self, coro: Any, timeout: float | None = None, poll: Callable[[], None] | None = None) -> Any:
+        return self.wait(self.submit(coro), timeout, poll)
+
+    def stop(self) -> None:
+        if self.loop.is_closed():
+            return
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(5.0)
+
+
+def _min_jerk(s: float) -> float:
+    s = min(max(s, 0.0), 1.0)
+    return s**3 * (10.0 - 15.0 * s + 6.0 * s * s)
+
+
+# --------------------------------------------------------------------------------------- the backend
+class RealBackend:
+    """See the module docstring. Single-threaded use: one caller thread sends the actions."""
+
+    name = "real"
+
+    def __init__(
+        self,
+        *,
+        config: RealConfig | None = None,
+        config_dir: Path | None = None,
+        port: str | None = None,
+        robot_id: str | None = None,
+        adapter: Any = None,
+        robot: Any = None,
+        speed_scale: float | None = None,
+        publish: Callable[[Event], None] | None = None,
+        safety: SafetyLayer | None = None,
+        key_state: Callable[[int], bool] | None = None,
+        use_windows_keys: bool = True,
+        install_sigint: bool = True,
+        clock: Callable[[], float] = time.perf_counter,
+        sleep: Callable[[float], None] = time.sleep,
+        adapter_clock: Any = None,
+        connect_pause_s: float | None = None,
+    ) -> None:
+        self.cfg = config or RealConfig.load(config_dir, port=port, robot_id=robot_id)
+        self._publish = publish
+        self._clock = clock
+        self._sleep = sleep
+        self._adapter = adapter
+        self._robot = robot
+        self._adapter_clock = adapter_clock
+        self._connect_pause_s = connect_pause_s
+        self._install_sigint = install_sigint
+        sc = SafetyConfig.from_mapping(self.cfg.so101)
+        self.safety = safety or SafetyLayer(
+            sc, key_state=key_state, use_windows_keys=use_windows_keys, publish=publish, clock=clock
+        )
+        if speed_scale is not None:
+            self.safety.speed_scale = speed_scale
+        self.dt = NOMINAL_DT
+        """The control tick in seconds: the nominal 50 Hz until ``connect()`` measures the real one."""
+        self.poses = load_poses(self.cfg.config_dir)
+        self.tick_stats: dict[str, Any] = {}
+        self.sequence: list[str] = []
+        """What this backend asked of the adapter, in order (``connect``, ``hold``, ``tick`` ...)."""
+        self.close_note: str | None = None
+        self.rest_result: Any = None
+        self.last_trip: SafetyTrip | None = None
+        self.gripper_at_grasp: float | None = None
+        self.xy_offset_cm: tuple[float, float] | None = None
+        self.last_look_frame: np.ndarray | None = None
+        self.last_check_frame: np.ndarray | None = None
+        self._loop: _LoopThread | None = None
+        self._connected = False
+        self._readonly = False
+        self._closed = False
+        self._obs: Arm | None = None
+        self._obs_t = -1e9
+        self._deadline = 0.0
+        self._read_est = 0.004
+        self._last_detection: Detection | None = None
+        self._camera = False
+
+    # ---- small helpers ------------------------------------------------------------------------
+    def _notice(self, level: str, message: str) -> None:
+        if self._publish is not None:
+            try:
+                self._publish(Notice(level=level, message=message))  # type: ignore[arg-type]
+            except Exception:
+                pass
+
+    def _log(self, what: str) -> None:
+        self.sequence.append(what)
+        if len(self.sequence) > 400:
+            del self.sequence[:100]
+
+    @property
+    def adapter(self) -> Any:
+        return self._adapter
+
+    @property
+    def speed_scale(self) -> float:
+        return self.safety.speed_scale
+
+    @speed_scale.setter
+    def speed_scale(self, value: float) -> None:
+        self.safety.speed_scale = value
+
+    @property
+    def connected(self) -> bool:
+        return self._connected and not self._closed
+
+    def _need_control(self) -> None:
+        if not self._connected or self._closed:
+            raise HardwareError("the arm is not connected: call connect() first", int(Exit.HARDWARE))
+        if self._readonly:
+            raise HardwareError("this connection is read-only: nothing may be sent to the arm", int(Exit.USAGE))
+
+    def _run(self, coro: Any, timeout: float | None = None, poll: Callable[[], None] | None = None) -> Any:
+        assert self._loop is not None
+        return self._loop.run(coro, timeout, poll)
+
+    # ---- connection ---------------------------------------------------------------------------
+    def _make_adapter(self, camera: bool) -> Any:
+        try:
+            from quackd_lerobot.real import LeRobotReal, parse_camera_url
+        except ImportError as exc:  # quackd-lerobot is the `real` extra
+            raise HardwareError(
+                "the quackd LeRobot adapter is not installed (pip install quackd-lerobot, then lerobot[feetech])",
+                int(Exit.USAGE),
+            ) from exc
+        port = self.cfg.port
+        if not port and self._robot is None:
+            raise HardwareError(
+                "no serial port: set CAAP_ROBOT_PORT (Device Manager -> Ports), for example COM3",
+                int(Exit.USAGE),
+            )
+        kwargs: dict[str, Any] = {}
+        if camera:
+            kwargs["cameras"] = (parse_camera_url(self.cfg.camera_url),)
+        if self._adapter_clock is not None:
+            kwargs["clock"] = self._adapter_clock
+        return LeRobotReal(
+            port,
+            robot=self._robot,
+            robot_id=self.cfg.robot_id,
+            max_step_deg=self.cfg.max_step_deg,
+            rest_pose=self.cfg.rest_pose,
+            **kwargs,
+        )
+
+    def connect(self, *, camera: bool = False, readonly: bool = False) -> "RealBackend":
+        """Connect. ``readonly`` opens the port and reads registers only: it never configures the
+        servos, never touches torque and never writes a goal (used by ``robot status``)."""
+        if self._connected:
+            return self
+        self._readonly = readonly
+        self._camera = camera
+        self._closed = False
+        self._loop = _LoopThread()
+        try:
+            self._log("install_estop")
+            self.safety.install(sigint=self._install_sigint)  # before the arm is touched
+            if self._adapter is None:
+                self._adapter = self._make_adapter(camera)
+            adapter = self._adapter
+            if self._connect_pause_s is not None:
+                adapter.connect_pause_s = self._connect_pause_s
+            adapter.set_stop_check(self.safety.stop_requested)
+            self._check_adapter_version()
+            if readonly:
+                self._connect_readonly()
+            else:
+                self._log("connect")
+                self._run(adapter.connect())  # LeRobot connect(calibrate=False); torque ends up ON
+                self._log("hold")
+                self._run(adapter.stop())  # present position -> goal, before anything else
+                obs = self._read_obs()
+                self.safety.set_travel(getattr(adapter, "joint_range_deg", {}) or {})
+                self.safety.mark_held(obs)
+                self._measure_tick()
+            self._connected = True
+        except BaseException as exc:
+            self._abort_connect()
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            if isinstance(exc, HardwareError):
+                raise
+            raise HardwareError(f"could not connect to the arm: {_one_line(exc)}") from exc
+        return self
+
+    def _check_adapter_version(self) -> None:
+        try:
+            from importlib.metadata import version
+
+            have = version("quackd-lerobot")
+        except Exception:
+            return
+        if have != PINNED_ADAPTER:
+            self._notice(
+                "warn",
+                f"quackd-lerobot {have} is installed but caap was written against {PINNED_ADAPTER}: "
+                "its private per-tick calls may have changed",
+            )
+
+    def _connect_readonly(self) -> None:
+        """Open the bus and read it, nothing else: no configure(), no torque write, no goal."""
+        adapter = self._adapter
+        self._log("connect_readonly")
+        if getattr(adapter, "_robot", None) is None:
+            adapter._robot = adapter._build_robot()
+        robot = adapter._robot
+        if not dict(getattr(robot, "calibration", None) or {}):
+            raise HardwareError(
+                f"no calibration file for arm id {self.cfg.robot_id!r}: run LeRobot's calibration first"
+            )
+        self._run(adapter._call(robot.bus.connect, deadline_s=15.0))
+        from quackd_lerobot.real import joint_ranges
+
+        adapter.joint_range_deg = joint_ranges(dict(robot.calibration), adapter._arm_type().encoder_ticks)
+        self.safety.set_travel(adapter.joint_range_deg)
+
+    def _abort_connect(self) -> None:
+        try:
+            if self._adapter is not None and self._loop is not None:
+                self._run(self._adapter.close(), timeout=20.0)
+        except BaseException:
+            pass
+        self._shutdown_loop()
+
+    def _shutdown_loop(self) -> None:
+        if self._loop is not None:
+            self._loop.stop()
+            self._loop = None
+        self.safety.uninstall()
+
+    def _measure_tick(self, cycles: int = 8) -> None:
+        """Time ``cycles`` ticks of hold-send + read and set ``dt`` to what the bus can really do.
+
+        The sends repeat the hold (goal = present position), so nothing moves. ``dt`` is the 90th
+        percentile rounded up to 5 ms, but never below the nominal 20 ms; the Skills and the
+        kinematics must use this value, not 50 Hz, when the bus is slower."""
+        outside = getattr(self._adapter, "_outside_travel", lambda joint, value: False)
+        hold = {j: self._obs[j] for j in ARM_JOINTS if not outside(j, self._obs[j])}  # type: ignore[index]
+        times: list[float] = []
+        reads: list[float] = []
+        for _ in range(cycles):
+            t0 = time.perf_counter()
+            if hold:
+                self._run(self._adapter._send(hold, clip=False))
+            t1 = time.perf_counter()
+            self._run(self._co_read())
+            t2 = time.perf_counter()
+            times.append(t2 - t0)
+            reads.append(t2 - t1)
+        times.sort()
+        p50 = times[len(times) // 2]
+        p90 = times[min(len(times) - 1, math.ceil(0.9 * len(times)) - 1)]
+        self.dt = max(NOMINAL_DT, math.ceil(p90 * 1.15 / 0.005) * 0.005)
+        self.safety.dt = self.dt
+        self._read_est = sorted(reads)[len(reads) // 2]
+        self.tick_stats = {
+            "dt_s": round(self.dt, 4),
+            "send_plus_read_p50_ms": round(p50 * 1000, 1),
+            "send_plus_read_p90_ms": round(p90 * 1000, 1),
+            "samples": cycles,
+            "nominal_hz_reached": self.dt <= NOMINAL_DT + 1e-9,
+        }
+        self._log("measure_tick")
+        if self.dt > NOMINAL_DT + 1e-9:
+            self._notice(
+                "warn",
+                f"the bus needs {p90 * 1000:.0f} ms per tick: control runs at {1 / self.dt:.0f} Hz "
+                f"(dt = {self.dt * 1000:.0f} ms), not 50 Hz. Motions take longer than planned.",
+            )
+
+    # ---- the adapter's coroutines ---------------------------------------------------------------
+    async def _co_read(self) -> Arm:
+        adapter = self._adapter
+        loop_read = getattr(adapter, "_loop_read", None)
+        if loop_read is not None:
+            obs = await loop_read(registers=False)
+        else:  # an adapter without the per-tick read: the bare LeRobot call
+            obs = await adapter._call(adapter._robot.get_observation)
+        joints = {k.removesuffix(".pos"): float(v) for k, v in obs.items() if k.endswith(".pos")}
+        return {j: joints[j] for j in JOINTS if j in joints}
+
+    def _read_obs(self) -> Arm:
+        obs = self._run(self._co_read())
+        self._obs = obs
+        self._obs_t = self._clock()
+        return dict(obs)
+
+    # ---- the RobotBackend protocol ----------------------------------------------------------------
+    def reset(self, seed: int | None = None) -> SceneInfo:
+        """Real: no cube to randomise (the operator resets it by hand). Starts the episode timer."""
+        scene = (self.cfg.task.get("scene") or {})
+        bowl = scene.get("bowl_xy") or [0.22, -0.08]
+        spawn = scene.get("spawn_region") or [0.15, 0.25, 0.02, 0.10]
+        self.safety.start_episode()
+        self._last_detection = None
+        self.gripper_at_grasp = None
+        self.xy_offset_cm = None
+        return SceneInfo(seed=seed, bowl_xy=(float(bowl[0]), float(bowl[1])), spawn_region=tuple(float(v) for v in spawn))  # type: ignore[arg-type]
+
+    def get_joints(self) -> Arm:
+        """The joints now: the last tick's reading if it is fresh, else a new read."""
+        if self._obs is not None and self._clock() - self._obs_t <= max(self.dt, 0.02):
+            return dict(self._obs)
+        return self.read_joints()
+
+    def read_joints(self) -> Arm:
+        """A fresh read of the joints from the bus."""
+        if not self._connected:
+            raise HardwareError("the arm is not connected", int(Exit.HARDWARE))
+        return self._read_obs()
+
+    def now(self) -> float:
+        return self._clock()
+
+    def set_joints(self, target: Arm) -> Arm:
+        """One control tick: safety.check -> send -> sleep to the tick -> read. Returns the joints.
+
+        Raises ``SafetyTrip`` (a ``caap.types.SafetyStop``) after holding the pose."""
+        self._need_control()
+        started = self._clock()
+        try:
+            if self._obs is None or started - self._obs_t > 0.25:
+                self._read_obs()  # the cache is old: the arm may have been moved or have sagged
+            with self.safety.moving():
+                cmd = self.safety.check(target, self._obs)  # type: ignore[arg-type]
+                deadline = max(self._deadline, started) + self.dt
+                try:
+                    self._run(self._adapter._send(cmd), timeout=5.0)
+                except SafetyStop:
+                    raise
+                except Exception as exc:
+                    raise self.safety.trip(f"serial: {_one_line(exc)}", "serial") from exc
+                wait = deadline - self._read_est - self._clock()
+                if wait > 0:
+                    self._sleep(wait)
+                try:
+                    self._obs = self._run(self._co_read(), timeout=5.0)
+                except SafetyStop:
+                    raise
+                except Exception as exc:
+                    raise self.safety.trip(f"serial: {_one_line(exc)}", "serial") from exc
+                self._obs_t = self._clock()
+                self._deadline = deadline if self._obs_t <= deadline + self.dt else self._obs_t
+        except SafetyTrip as trip:
+            self._on_trip(trip)
+            raise
+        return dict(self._obs)
+
+    def _on_trip(self, trip: SafetyTrip) -> None:
+        """Hold the pose at once: the adapter writes the present position as the goal."""
+        self.last_trip = trip
+        self._log(f"trip:{trip.reason}")
+        with self.safety.moving():  # a first Ctrl-C must not cut the hold short
+            try:
+                self._run(self._adapter.stop(), timeout=5.0)
+                self._log("hold_after_trip")
+            except BaseException as exc:  # a stop that cannot reach the arm is said, never hidden
+                self._notice("error", f"the hold after the stop did not reach the arm: {_one_line(exc)}")
+
+    def capture(self) -> np.ndarray | None:
+        """Newest RGB frame (uint8 HxWx3) from the arm-mounted camera, or None."""
+        if not self._connected or not self._camera or self._readonly:
+            return None
+        try:
+            image = self._run(self._adapter.get_frame(), timeout=5.0)
+        except Exception:
+            return None
+        return None if image is None else np.asarray(image)
+
+    def detect_cube(self) -> Detection | None:
+        """Cube pose in the base frame. Valid only at the LOOK pose. Perception is built later."""
+        return None
+
+    def refine_cube(self, hover_z: float = 0.05) -> Detection | None:
+        """Closed-loop refine is cut: this returns the open-loop estimate from the last detection."""
+        return self._last_detection
+
+    def cube_in_bowl(self) -> bool:
+        return False
+
+    def is_holding(self) -> bool:
+        """The gripper closed on something: its opening is inside the holding band, it stopped
+        moving, and it lags its command (the cube blocks it). quackd's inference runs first."""
+        if not self._connected:
+            return False
+        try:
+            if bool(self._adapter._holding()):
+                self._note_grasp()
+                return True
+        except Exception:
+            pass
+        cmd = self.safety.last_command if hasattr(self.safety, "last_command") else None
+        obs = self._obs
+        if not obs or not cmd:
+            return False
+        opening, goal = obs[GRIPPER], cmd[GRIPPER]
+        holding = goal <= 25.0 and 8.0 < opening < 90.0 and opening - goal >= 4.0
+        if holding:
+            self._note_grasp()
+        return holding
+
+    def _note_grasp(self) -> None:
+        if self.gripper_at_grasp is None and self._obs:
+            self.gripper_at_grasp = float(self._obs[GRIPPER])
+
+    def status(self) -> dict[str, Any]:
+        """{"ok": bool, "errors": [str], "track_err_deg": float, ...}. Best effort, never raises."""
+        errors: list[str] = []
+        out: dict[str, Any] = {
+            "ok": True,
+            "errors": errors,
+            "track_err_deg": round(self.safety.max_track_err_deg, 2),
+            "dt_s": round(self.dt, 4),
+            "tick": dict(self.tick_stats),
+            "speed_scale": self.speed_scale,
+            "port": self.cfg.port,
+            "robot_id": self.cfg.robot_id,
+            "safety": self.safety.snapshot(),
+        }
+        try:
+            state = self._run(self._adapter.get_state(), timeout=5.0)
+            extras = dict(state.extras)
+            out["joints"] = extras.get("joints", {})
+            out["torque"] = extras.get("torque")
+            out["temperature_c"] = extras.get("temperature_c", {})
+            out["hot"] = extras.get("hot", [])
+            out["out_of_range"] = extras.get("out_of_range", [])
+            out["bus_call"] = (extras.get("timing") or {}).get("bus_call", {})
+            out["holding"] = bool(state.holding)
+            if extras.get("register_error"):
+                errors.append(f"register read: {extras['register_error']}")
+            if extras.get("hot"):
+                errors.append(f"hot joints: {', '.join(extras['hot'])}")
+            if extras.get("out_of_range"):
+                errors.append(f"outside the calibrated travel: {', '.join(extras['out_of_range'])}")
+            if extras.get("torque") is False and not self._readonly:
+                errors.append("torque is off on at least one motor")
+        except BaseException as exc:
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            errors.append(f"the arm did not answer: {_one_line(exc)}")
+        stop = self.safety.stopped
+        if stop is not None:
+            errors.append(f"stopped: {stop}")
+        if self.safety.paused:
+            errors.append(self.safety.pause_reason or "paused")
+        try:
+            from importlib.metadata import version
+
+            out["adapter_version"] = version("quackd-lerobot")
+            out["lerobot_version"] = getattr(self._adapter, "lerobot_version", None)
+            out["calibration_file"] = getattr(self._adapter, "calibration_file", None)
+            out["travel_deg"] = {k: [round(a, 1), round(b, 1)] for k, (a, b) in (getattr(self._adapter, "joint_range_deg", {}) or {}).items()}
+            notes = list(getattr(self._adapter, "connect_notes", []) or [])
+            if notes:
+                out["connect_notes"] = notes
+        except Exception:
+            pass
+        out["ok"] = not errors
+        return out
+
+    # ---- motion helpers (operator commands and Skills) -------------------------------------------------
+    def duration_for(self, current: Mapping[str, float], target: Mapping[str, float], speed_scale: float | None = None) -> float:
+        """Seconds a minimum-jerk move needs at ``speed_scale`` (peak speed = 1.875 x the mean)."""
+        scale = speed_scale or self.speed_scale
+        vmax = self.safety.config.vmax_deg_s * scale
+        arm = max((abs(float(target.get(j, current[j])) - current[j]) for j in ARM_JOINTS), default=0.0)
+        grip = abs(float(target.get(GRIPPER, current[GRIPPER])) - current[GRIPPER])
+        return max(1.875 * arm / vmax, 1.875 * grip / (GRIPPER_SPEED * scale))
+
+    def describe_move(self, target: Mapping[str, float], speed_scale: float | None = None) -> dict[str, Any]:
+        """What a move would do, for the text every command prints before it moves the arm."""
+        current = self.get_joints()
+        tgt = {j: float(target.get(j, current[j])) for j in JOINTS}
+        return {
+            "rows": [{"joint": j, "from": current[j], "to": tgt[j], "delta": tgt[j] - current[j]} for j in JOINTS],
+            "duration_s": max(self.duration_for(current, tgt, speed_scale), 0.4),
+            "speed_scale": speed_scale or self.speed_scale,
+            "violations": self.safety.limit_violations(tgt),
+        }
+
+    def move_joints(
+        self,
+        target: Mapping[str, float],
+        *,
+        speed_scale: float | None = None,
+        duration_s: float | None = None,
+        min_duration_s: float = 0.4,
+        settle_s: float = 0.3,
+        on_tick: Callable[[Arm], None] | None = None,
+    ) -> Arm:
+        """A minimum-jerk joint-space move to ``target`` through ``set_joints`` (so through safety).
+
+        The duration comes from the speed scale unless ``duration_s`` asks for longer. After the
+        last waypoint the target is held for ``settle_s`` so the servos arrive."""
+        self._need_control()
+        start = self.read_joints()
+        goal = {j: float(target.get(j, start[j])) for j in JOINTS}
+        previous = self.safety.speed_scale
+        if speed_scale is not None:
+            self.safety.speed_scale = speed_scale
+        try:
+            total = max(self.duration_for(start, goal), min_duration_s, duration_s or 0.0)
+            ticks = max(1, math.ceil(total / self.dt))
+            self._log("move")
+            obs = start
+            for k in range(1, ticks + 1):
+                f = _min_jerk(k / ticks)
+                obs = self.set_joints({j: start[j] + (goal[j] - start[j]) * f for j in JOINTS})
+                if on_tick is not None:
+                    on_tick(obs)
+            for _ in range(math.ceil(settle_s / self.dt)):
+                obs = self.set_joints(goal)
+            return obs
+        finally:
+            self.safety.speed_scale = previous
+
+    def hold(self) -> None:
+        """Hold the present pose (the adapter re-sends the present position as the goal)."""
+        self._need_control()
+        self._run(self._adapter.stop(), timeout=5.0)
+        self._log("hold")
+        obs = self._read_obs()
+        self.safety.reset_reference(obs)
+
+    def clear_stop(self) -> None:
+        """Operator acknowledged a stop: clear the latch, re-anchor on where the arm is."""
+        self._need_control()
+        self.safety.rearm(self.read_joints())
+        self.safety.estop.arm()
+
+    def go_to_pose(self, name: str, *, speed_scale: float | None = None) -> Arm:
+        pose = self.poses.get(name)
+        if pose is None:
+            raise HardwareError(
+                f"pose {name!r} is not taught yet: run `caap robot teach --name {name}`", int(Exit.USAGE)
+            )
+        return self.move_joints(pose, speed_scale=speed_scale)
+
+    def at_pose(self, name: str, tolerance_deg: float = LOOK_TOLERANCE_DEG) -> bool:
+        pose = self.poses.get(name)
+        if pose is None or not self._connected:
+            return False
+        obs = self.get_joints()
+        return all(abs(obs[j] - pose[j]) <= tolerance_deg for j in ARM_JOINTS)
+
+    # ---- rest and close ------------------------------------------------------------------------
+    @contextmanager
+    def _rest_step(self) -> Iterator[None]:
+        """Run the adapter's rest move at the reduced step (its default 5 deg per 0.1 s), then restore."""
+        adapter = self._adapter
+        old = getattr(adapter, "max_step_deg", None)
+        try:
+            adapter.max_step_deg = self.cfg.rest_step_deg
+            adapter._set_cap(self.cfg.rest_step_deg)
+            yield
+        finally:
+            if old is not None:
+                adapter.max_step_deg = old
+                adapter._set_cap(old)
+
+    def _poll_stop(self) -> None:
+        """Raised inside a wait that runs no ticks (the rest move): the e-stop keys and Ctrl-C."""
+        if self.safety.poll_estop() >= 1:
+            raise self.safety.trip("E-STOP pressed: holding the pose", "estop")
+        if self.safety.interrupted:
+            raise self.safety.trip("Ctrl-C", "sigint")
+
+    def rest(self) -> Any:
+        """Drive to the recorded rest pose through the adapter, with the e-stop keys armed. Returns
+        the adapter's ``RestResult`` (``how`` is arrived, already, stalled, timeout, refused or none)."""
+        self._need_control()
+        self._log("rest")
+        try:
+            with self._rest_step():
+                result = self._run(self._adapter.go_to_rest(), poll=self._poll_stop)
+        except SafetyTrip as trip:
+            self._on_trip(trip)
+            raise
+        self.rest_result = result
+        try:
+            self.safety.reset_reference(self._read_obs())
+        except Exception:
+            pass
+        return result
+
+    def close(self, *, rest: bool = True) -> None:
+        """Return to rest (unless ``rest`` is False or the arm was stopped), let the adapter release
+        torque where it may (only at the rest pose) and shut the thread down. Never drops the arm."""
+        if self._closed or self._loop is None:
+            self._closed = True
+            return
+        try:
+            if self._connected and not self._readonly:
+                if rest and self.safety.stopped is None:
+                    try:
+                        result = self.rest()
+                        if not getattr(result, "reached", False) and getattr(result, "how", "") != "none":
+                            self._notice("warn", f"the rest move did not arrive: {getattr(result, 'reason', '')}; torque stays on")
+                    except SafetyTrip as trip:
+                        self._notice("error", f"rest move stopped: {trip}")
+                    except Exception as exc:
+                        self._notice("error", f"rest move failed: {_one_line(exc)}")
+                elif rest and self.safety.stopped is not None:
+                    self._notice("warn", f"not driving to rest after a stop ({self.safety.stopped.reason}); the arm stays held")
+            if self._connected and self._readonly:
+                self._run(self._adapter._close_port(), timeout=10.0)
+            else:
+                self._log("close")
+                self._run(self._adapter.close(), timeout=40.0)
+            self.close_note = getattr(self._adapter, "close_note", None)
+        except BaseException as exc:
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            self._notice("error", f"close: {_one_line(exc)}")
+        finally:
+            self._closed = True
+            self._connected = False
+            self._shutdown_loop()
+
+    def __enter__(self) -> "RealBackend":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close(rest=exc[0] is None)
+
+
+def _one_line(exc: BaseException) -> str:
+    text = str(exc).strip().splitlines()
+    return f"{type(exc).__name__}: {text[0]}" if text else type(exc).__name__
