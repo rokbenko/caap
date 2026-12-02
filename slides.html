@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CaaP: Code as a Policy. Pitch deck</title>
+<meta name="description" content="Written by a model you can own. Run with no model at all.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0B0F14">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B0F14'/%3E%3Cpath d='M7 8h10M7 16h18M7 24h6' stroke='%2376B900' stroke-width='4'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#0B0F14;--panel:#11161D;--line:#1F2933;--text:#E6EDF3;--muted:#8B98A5;
+  --green:#76B900;--amber:#FACC15;--magenta:#E879F9;--coral:#FF5A50;
+  --hatch:repeating-linear-gradient(135deg,#34414E 0 7px,#1A222B 7px 14px);
+  --sans:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",system-ui,Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,"Cascadia Mono","Cascadia Code",Consolas,Menlo,"DejaVu Sans Mono",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+p,h1,h2,h3{text-wrap:balance}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text)}
+body{font-family:var(--sans);-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+a{color:inherit;text-decoration:none}
+[hidden]{display:none!important}
+.idle,.idle *{cursor:none!important}
+
+/* The canvas: 1920 x 1080, scaled to any window */
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
+.slide{position:absolute;left:0;top:0;width:1920px;height:1080px;padding:68px 120px 78px;display:flex;flex-direction:column;overflow:hidden;
+  font-size:30px;line-height:1.36;opacity:0;visibility:hidden;transition:opacity .18s linear,visibility 0s linear .18s}
+.slide.on{opacity:1;visibility:visible;transition:opacity .18s linear}
+.chip{align-self:flex-start;font-size:26px;line-height:1;color:var(--muted);border:1px solid #2C3844;border-radius:99px;padding:11px 22px 13px}
+.num{position:absolute;right:120px;bottom:30px;font:26px/1 var(--mono);color:var(--muted)}
+.t{font-weight:680;letter-spacing:-.037em;line-height:1;font-size:112px;margin-top:30px}
+.n{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.045em;word-spacing:-.26em;white-space:nowrap}
+.mu{color:var(--muted)}
+.tag{display:inline-block;font-size:26px;line-height:1;font-weight:400;letter-spacing:0;color:var(--muted);border:1px dashed #4A5866;border-radius:6px;padding:8px 13px 10px;white-space:nowrap}
+.src{display:block;font-size:22px;line-height:1.3;color:var(--muted)}
+a.src:hover,.links a:hover{text-decoration:underline;text-underline-offset:5px}
+
+/* 1 Problem */
+.s1 .g{flex:1;display:grid;grid-template-columns:900px 1fr;column-gap:60px;min-height:0}
+.s1 .l{display:flex;flex-direction:column;padding:34px 0 0}
+.s1 .t{font-size:182px;line-height:.95;margin:0}
+.s1 .lead{font-size:40px;line-height:1.3;margin-top:48px;color:var(--muted)}
+.s1 .brand{margin-top:auto;font-size:34px;line-height:1.2}
+.s1 .brand b{color:var(--green);font-weight:700;margin-right:14px}
+.s1 .r{display:flex;flex-direction:column;justify-content:space-between;padding:26px 0 0}
+.fact{border-top:1px solid var(--line);padding:24px 0 0}
+.fact .n{font-size:98px;line-height:1;font-weight:600}
+.fact p{margin:12px 0 8px;max-width:700px}
+.fact .time{display:flex;height:14px;margin:16px 0 14px}
+.fact .time i{display:block;background:var(--hatch)}
+.fact .time i+i{background:var(--text);flex:1}
+
+/* 2 Solution */
+.s2 .t{font-size:124px}
+.s2 .g{flex:1;display:grid;grid-template-columns:520px 130px 1fr;margin-top:46px;min-height:0}
+.s2 .in{display:flex;flex-direction:column;justify-content:space-between}
+.s2 .say{font-size:56px;line-height:1.16;font-weight:560;letter-spacing:-.02em}
+.s2 .zero{display:flex;align-items:center;font-size:34px;line-height:1.2;color:var(--muted)}
+.s2 .zero .n{font-size:150px;line-height:.9;font-weight:600;color:var(--amber);margin-right:26px}
+.s2 .arrow{align-self:start;margin-top:74px;color:var(--green);font-size:34px;font-weight:700;line-height:1;text-align:center}
+.s2 .arrow svg{display:block;margin:12px auto 0}
+.file{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--amber);min-width:0}
+.file figcaption{display:flex;justify-content:space-between;align-items:baseline;padding:18px 34px 16px;border-bottom:1px solid var(--line);font-size:26px;color:var(--muted)}
+.file figcaption b{font:600 30px/1.2 var(--mono);letter-spacing:-.02em;color:var(--amber)}
+.file pre{font:27px/1.5 var(--mono);letter-spacing:-.02em;padding:20px 34px 22px;white-space:pre}
+.file pre i{font-style:normal;color:var(--muted)}
+.file pre u{text-decoration:none;color:var(--amber)}
+.s2 .who{display:flex;align-items:center;margin-top:34px;font-size:32px}
+.s2 .who .tag{margin-left:24px}
+
+/* 3 Demo */
+.s3 .t{font-size:96px;margin-top:22px}
+.demo{display:grid;grid-template-columns:820px 820px;column-gap:40px;margin-top:42px;height:478px}
+.demo>*{min-width:0;height:478px}
+.demo .clip{display:none}
+.demo .lanes{order:2}.demo .term{order:4}
+.demo.a .ca{display:block;order:1}.demo.p .cp{display:block;order:3}
+.demo.a.p .lanes,.demo.a .term,.demo.p .term{display:none}
+.clip video{display:block;width:100%;height:418px;background:#000;object-fit:contain;margin-top:14px}
+.clip .cap,.lane .cap{display:flex;justify-content:space-between;align-items:baseline;line-height:1}
+.clip .cap b{font-size:36px}.clip .cap{height:46px;font-size:26px;color:var(--muted)}.clip .cap b{color:var(--text)}
+.lanes{display:flex;flex-direction:column;justify-content:space-between}
+.lane .cap b{font-size:40px;font-weight:620;letter-spacing:-.015em}
+.lane .cap .n{font-size:88px;font-weight:600}
+.lane .track{display:flex;height:40px;margin-top:10px;border-bottom:1px solid #2C3844}
+.lane .track i{display:block;height:40px;width:0}
+.lane .w{background:var(--hatch)}.lane .m{background:var(--text)}
+.lane.file1 .n,.lane.file1 b{color:var(--amber)}.lane.file1 .m{background:var(--amber)}
+.lane p{display:flex;justify-content:space-between;font-size:28px;margin-top:10px;color:var(--muted)}
+.lanes .note{font-size:26px;line-height:1.32;color:var(--muted)}
+.lanes .note b,.clip .cap em{font-style:normal;font-weight:400;color:var(--amber)}
+.term{position:relative;overflow:hidden;background:#0B0F14;border:1px solid var(--line)}
+.term img{position:absolute;width:1600px;left:-14px;top:-64px;-webkit-mask-image:linear-gradient(90deg,#000 640px,transparent 826px);mask-image:linear-gradient(90deg,#000 640px,transparent 826px)}
+.term p{position:absolute;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);height:85px;padding:22px 24px 0;font-size:28px;color:var(--muted)}
+.how{display:flex;align-items:center;justify-content:space-between;margin-top:26px;height:54px}
+.how p{font-size:30px;white-space:nowrap}
+.how span{display:flex}
+.btn{font:26px/1 var(--sans);color:var(--text);background:none;border:1px solid #3A4754;border-radius:8px;padding:12px 20px 15px;margin-left:14px;cursor:pointer}
+.btn:hover{border-color:var(--green);color:var(--green)}
+.btn:focus-visible,a:focus-visible{outline:3px solid var(--green);outline-offset:3px}
+.strip{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;column-gap:14px;margin-top:16px}
+.v{border-top:3px solid #3A4754;background:var(--panel);padding:13px 16px 15px;line-height:1}
+.v .n{display:flex;justify-content:space-between;align-items:baseline;font-size:34px;font-weight:600}
+.v .n span{font-size:26px;font-weight:400;color:var(--muted)}
+.v .pips{display:flex;margin:13px 0 12px}
+.v .pips i{flex:1;height:10px;margin-right:3px;background:#2A3540;transition:background-color .1s linear;transition-delay:calc(var(--i)*28ms)}
+.v .pips i.y{background:var(--green)}
+.v em{font-style:normal;font-size:26px;color:var(--green)}
+.v.no em,.v.no .n{color:var(--coral)}.v.no .n span{color:var(--muted)}
+.v.no{border-top-color:var(--coral)}.v.yes{border-top-color:var(--green)}
+.v.fin{border-top-color:var(--amber)}.v.fin em,.v.fin .n{color:var(--amber)}.v.fin .n span{color:var(--muted)}.v.fin .pips i.y{background:var(--amber)}
+.v.wait{border-top-color:#2A3540}.v.wait>*{visibility:hidden}.v.wait .pips{visibility:visible}.v.wait .pips i{background:#1C242D;transition:none}
+
+/* 4 Models */
+.s4 .sub{font-size:42px;line-height:1.2;margin-top:18px;color:var(--green);font-weight:560;letter-spacing:-.01em}
+.s4 .g{display:grid;grid-template-columns:980px 1fr;column-gap:90px;margin-top:42px}
+.job{display:grid;grid-template-columns:270px 1fr;align-items:baseline;border-top:1px solid var(--line);padding:17px 0 20px;line-height:1.2}
+.job b{font-size:38px;font-weight:620;letter-spacing:-.015em}
+.job span{color:var(--muted)}
+.job.mg b{color:var(--magenta)}
+.use{border-top:1px solid var(--line);padding-top:16px}
+.use+.use{margin-top:24px}
+.use div{display:flex;justify-content:space-between}
+.use .n{font-size:68px;line-height:1.1;font-weight:600}
+.use p{color:var(--muted);line-height:1.25;font-size:28px}
+.use small{display:block;font:28px/1.2 var(--sans);letter-spacing:0;font-weight:400;color:var(--muted)}
+.chain{display:grid;grid-template-columns:1.12fr 1.02fr 1.2fr 1.14fr 1fr .42fr;margin-top:auto;padding-top:20px}
+.chain div{position:relative;padding-top:64px;font-size:30px;line-height:1.2;font-weight:560}
+.chain div::before{content:"";position:absolute;left:0;right:0;top:22px;height:3px;background:var(--amber)}
+.chain div:first-child::before{background:#4A5866}.chain div:last-child::before{display:none}
+.chain div::after{content:"";position:absolute;left:0;top:0;width:10px;height:47px;background:var(--text)}
+.chain div:nth-child(1)::after{width:18px;height:18px;top:14px;border-radius:50%;background:var(--muted)}
+.chain div:nth-child(2)::after{width:47px;background:var(--green)}
+.chain div:nth-child(6)::after{width:26px;height:26px;top:10px;border-radius:50%;background:var(--text)}
+.dial{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--line);margin-top:40px;padding-top:20px;margin-bottom:24px;color:var(--muted);line-height:1.3}
+.dial b{color:var(--text);font-weight:620}
+.dial .n{color:var(--text);letter-spacing:-.03em}
+
+/* 5 Advantage */
+.s5 .t{font-size:104px;margin-top:24px}
+.big{display:grid;grid-template-columns:1fr 1fr 1.06fr;column-gap:50px;margin-top:36px}
+.big .n{font-size:142px;line-height:.98;font-weight:600;color:var(--amber);letter-spacing:-.065em}
+.big p{font-size:32px;line-height:1.28;margin-top:10px}
+.big p span{display:block;color:var(--muted)}
+.tab{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:auto;font-size:28px;line-height:1}
+.tab th,.tab td{text-align:right;padding:13px 0 15px;font-weight:400;border-top:1px solid var(--line)}
+.tab th:first-child{text-align:left;font-weight:560}
+.tab thead th{border:0;color:var(--muted);padding:0;font-weight:400;text-align:left}
+.tab thead span{display:block;margin-left:56px;padding-bottom:13px}
+.tab td{font-family:var(--mono);letter-spacing:-.045em;word-spacing:-.22em;white-space:nowrap}
+.tab td.p{color:var(--amber)}
+.tab td.z{color:var(--muted)}
+.tab td.f{color:var(--coral)}
+.tab small{font-size:28px;font-weight:400;color:var(--muted)}
+.sup{display:flex;justify-content:space-between;align-items:center;margin-top:auto;background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--magenta);padding:15px 28px 18px;line-height:1.2}
+.sup h3{font-size:34px;font-weight:620;color:var(--magenta);letter-spacing:-.015em;line-height:1.16}
+.sup h3 small{display:block;font-size:26px;font-weight:400;letter-spacing:0;color:var(--muted)}
+.sup p{font-size:26px;color:var(--muted)}
+.sup .n{display:block;font-size:46px;line-height:1.12;font-weight:600;color:var(--text)}
+.sup .mg{color:var(--magenta)}
+.foot{font-size:26px;line-height:1.34;color:var(--muted);margin-top:auto;max-width:1560px}
+.foot b{font-weight:400;color:var(--amber)}
+
+/* 6 Responsible design */
+.cards{flex:1;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr;gap:1px;margin:52px 0 20px;background:var(--line);border:1px solid var(--line);min-height:0}
+.card{background:var(--panel);padding:40px 40px 24px}
+.card span{color:var(--magenta)}
+.card h3{font-size:50px;line-height:1.1;font-weight:620;letter-spacing:-.022em}
+.card p{font-size:36px;line-height:1.32;margin-top:18px;color:#A9B5C1}
+
+/* 7 Company */
+.s7 .t{font-size:132px;line-height:1.07;margin-top:30px}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);column-gap:60px;margin-top:58px}
+.cols>div{border-top:1px solid #3A4754;padding-top:20px}
+.cols h3{display:flex;justify-content:space-between;align-items:center;min-height:46px;font-size:34px;line-height:1.1;font-weight:620;letter-spacing:-.015em}
+.cols p{font-size:32px;line-height:1.36;margin-top:16px}
+.cols p.mu{margin-top:10px}
+.ask{font-size:46px;line-height:1.2;font-weight:620;letter-spacing:-.02em;color:var(--green);margin-top:auto}
+.links{display:flex;flex-wrap:wrap;column-gap:70px;margin-top:20px;font:600 44px/1.3 var(--mono);letter-spacing:-.045em}
+.s7 .foot{margin:26px 0 0}
+
+/* Pitch of 2 December: one table per slide, readable from the back of the room */
+.s1 .g{grid-template-columns:1010px 1fr}
+.s1 .t{font-size:136px;line-height:1}
+.s1 .lead{font-size:38px;margin-top:40px;max-width:900px}
+.s1 .fact .n{font-size:120px}
+.s1 .fact p{font-size:36px;line-height:1.28;margin:16px 0 10px}
+.s1 .fact .src{font-size:26px}
+.s1 .r{justify-content:space-evenly}
+.h{font-weight:680;letter-spacing:-.034em;line-height:1.05;font-size:84px;margin-top:30px}
+.am{color:var(--amber)}.mg{color:var(--magenta)}
+.bt{width:100%;border-collapse:collapse;margin-top:46px;font-size:50px;line-height:1.14}
+.bt th,.bt td{text-align:left;padding:26px 30px 30px 0;border-top:1px solid #2C3844;font-weight:400;vertical-align:top}
+.bt thead th{border:0;color:var(--muted);font-size:32px;line-height:1.2;padding:0 30px 18px 0;vertical-align:bottom}
+.bt tbody th{font-weight:560;letter-spacing:-.012em}
+.bt th small{display:block;font-size:30px;font-weight:400;color:var(--muted);letter-spacing:0;margin-top:6px}
+.bt td{font-family:var(--mono);letter-spacing:-.045em;word-spacing:-.22em;white-space:nowrap}
+.bt tr.hi th,.bt tr.hi td{color:var(--amber)}
+.bt tr.hm th,.bt tr.hm td{color:var(--magenta)}
+.bt tr.lo th,.bt tr.lo td{color:var(--muted);font-size:30px;padding-top:20px}
+.bt td.bad,.bt tr.hi td.bad{color:var(--coral)}
+.bt.lg{font-size:60px;margin-top:50px}.bt.lg th,.bt.lg td{padding:32px 30px 36px 0}
+.bt.lg td.tx{font-size:38px;vertical-align:middle}
+.bt.lg td{padding-right:56px}
+.bt td.tx,.bt.tx td{font-family:var(--sans);letter-spacing:0;word-spacing:0;white-space:normal}
+.bt td.tx{font-size:36px;line-height:1.2}
+.bt.xl{font-size:68px;margin-top:60px}.bt.xl th,.bt.xl td{padding:36px 30px 40px 0}
+.bt.tx{font-size:38px;line-height:1.2;table-layout:fixed;margin-top:22px}
+.bt.tx th,.bt.tx td{padding:17px 30px 20px 0}
+.bt.tx tr.lo th,.bt.tx tr.lo td{font-size:28px;padding-top:15px}
+.bt.tx th:first-child{width:400px}
+.sT .foot{font-size:28px}
+.rules{display:grid;grid-template-columns:repeat(3,1fr);column-gap:50px;margin-top:22px;margin-bottom:26px}
+.rules p{border-top:3px solid var(--magenta);padding-top:14px;font-size:35px;line-height:1.24;font-weight:560;letter-spacing:-.012em}
+.s3 .t{font-size:88px}
+.demo .lanes{order:2}.demo .term{order:4}
+.demo .c0{order:1}.demo .c1{order:2}.demo .c2{order:4}
+.demo.k0 .c0,.demo.k1 .c1,.demo.k2 .c2{display:block}
+.demo.k1 .lanes,.demo.k2 .term{display:none}
+.demo.k0{grid-template-columns:repeat(3,1fr);column-gap:30px}
+.demo.k0 .lanes{display:none}
+.demo.k0 .clip .cap span{display:none}
+.clip video{cursor:pointer}
+.clip.big video{position:absolute;left:0;top:0;width:1920px;height:1080px;margin:0;z-index:5;background:#000}
+.term img{left:0;top:0;width:100%;height:393px;object-fit:contain;object-position:left top;-webkit-mask-image:none;mask-image:none}
+.s7 .t{font-size:104px;line-height:1.06}
+.s7 .cols{margin-top:50px}
+.s7 .cols p{font-size:34px}
+.s7 .ask{font-size:50px}
+
+/* Controls outside the slides */
+#bar{position:fixed;left:0;right:0;bottom:0;height:3px;background:#141B23}
+#bar i{display:block;height:3px;width:0;background:var(--green)}
+#timer{position:absolute;right:120px;top:74px;font:600 34px/1 var(--mono);color:var(--text);letter-spacing:-.03em}
+#timer span{color:var(--muted);font-weight:400}
+#timer.late{color:var(--amber)}
+#notes{position:fixed;left:0;right:0;bottom:3px;max-height:38vh;overflow:auto;background:var(--panel);border-top:1px solid #2C3844;padding:18px 28px 20px;display:grid;grid-template-columns:150px minmax(0,1080px);column-gap:28px;font-size:20px;line-height:1.5}
+#notes h4{font:600 17px/1.5 var(--mono);color:var(--green)}
+#notes h4 span{display:block;font-weight:400;color:var(--muted)}
+#notes em{font-style:normal;color:var(--amber)}
+#help{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid #3A4754;border-radius:10px;padding:26px 34px 28px;font-size:18px;line-height:1.3;width:min(560px,92vw);max-height:94vh;overflow:auto}
+#help h4{font-size:22px;margin-bottom:12px}
+#help dl{display:grid;grid-template-columns:auto 1fr;gap:9px 24px}
+#help dt{font-family:var(--mono);color:var(--green);white-space:nowrap}
+noscript{position:absolute;left:8vw;top:40vh;font-size:24px}
+
+@media (prefers-reduced-motion:reduce){.slide,.slide.on,.v .pips i{transition:none}}
+
+/* PDF backup: eight landscape pages, no controls */
+@page{size:1920px 1080px;margin:0}
+@media print{
+  *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;transition:none!important}
+  html,body{height:auto;overflow:visible}
+  #stage{position:static;width:1920px;height:auto;transform:none!important}
+  .slide{position:relative;height:1079px;opacity:1;visibility:visible;break-inside:avoid;page-break-inside:avoid;break-after:page;page-break-after:always}
+  .slide:last-of-type{break-after:auto;page-break-after:auto}
+  .ui{display:none!important}
+}
+</style>
+</head>
+<body>
+<main id="stage"></main>
+<div id="bar" class="ui"><i></i></div>
+<aside id="notes" class="ui" aria-label="Speaker notes" hidden></aside>
+<aside id="help" class="ui" aria-label="Keys" hidden></aside>
+<noscript>This deck needs JavaScript. The project is at github.com/rokbenko/caap.</noscript>
+<script src="data.js"></script>
+<script>
+(function () {
+'use strict';
+/* ---------- data: every measured number comes from data.js ---------- */
+var C = window.CAAP || {}, runs = C.runs || {}, F = C.facts || {};
+var on = runs.nemotron || {}, off = runs.nemotron_off || {}, cl = runs.claude || {}, sup = C.supervisor, real = C.real;
+function get(o, path) { return path.split('.').reduce(function (x, k) { return x == null ? null : x[k]; }, o); }
+function ok(v) { return typeof v === 'number' && isFinite(v); }
+function esc(v) { return v == null ? null : String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function sec(v) { return ok(v) && v > 0 ? v.toFixed(1) + ' s' : null; }
+function dec(v) { return ok(v) && v > 0 ? v.toFixed(1) : null; }
+function int(v) { return ok(v) ? String(Math.round(v)) : null; }
+function pos(v) { return ok(v) && v > 0 ? String(v) : null; }
+function of(a, b) { return ok(a) && ok(b) && b > 0 ? a + ' of ' + b : null; }
+function usd(v) { return !ok(v) ? null : v === 0 ? '$0' : '$' + (v < 0.001 ? v.toPrecision(1) : v < 0.1 ? v.toFixed(3) : v.toFixed(2)); }
+function kilo(v) { return !ok(v) || v <= 0 ? null : v < 1000 ? String(v) : Math.round(v / 1000) + 'k'; }
+/* L`...` is a line that disappears when one of its values is missing. */
+function L(s) {
+  var out = s[0];
+  for (var i = 1; i < arguments.length; i++) {
+    if (arguments[i] == null || arguments[i] === '') return '';
+    out += arguments[i] + s[i];
+  }
+  return out;
+}
+function held(name) { var r = (C.heldout || []).filter(function (h) { return h.policy === name; })[0]; return r ? esc(r.heldout) : null; }
+
+var D = {
+  task: esc(get(off, 'task.text') || get(on, 'task.text')),
+  wall: get(on, 'agent.median_wall_s'), llm: get(on, 'agent.median_llm_s'), time: get(on, 'policy.median_time_s'),
+  speed: dec(get(on, 'compare.speedup')),
+  zero: int(get(on, 'policy.llm_calls')),
+  onA: of(get(on, 'agent.successes'), get(on, 'agent.episodes')), onP: of(get(on, 'policy.sim_success'), get(on, 'policy.sim_total')),
+  offA: of(get(off, 'agent.successes'), get(off, 'agent.episodes')), offP: of(get(off, 'policy.sim_success'), get(off, 'policy.sim_total')),
+  onMin: dec(get(on, 'synthesis.minutes')), offMin: dec(get(off, 'synthesis.minutes')), offUsd: usd(get(off, 'synthesis.usd')),
+  calls: pos(get(off, 'synthesis.llm_calls')), tokens: kilo((get(off, 'synthesis.tokens_in') || 0) + (get(off, 'synthesis.tokens_out') || 0)),
+  real: of(get(real, 'policy.real_success'), get(real, 'policy.real_total'))
+};
+var price = (on.models || []).filter(function (m) { return ok(m.price_in) && ok(m.price_out); })[0] || {};
+var hasSup = sup && ok(sup.takeovers) && sup.takeovers > 0;
+var supOn = hasSup && /reasoning-off/.test(sup.policy || '') ? 'The reasoning off file' : 'The policy file';
+
+/* The versions of the run with reasoning off. A version of the first phase counts as accepted when it clears the 9 of 10 gate. */
+var GATE = 0.9, SPEEDUP_PLAY = 10;
+var vers = (get(off, 'synthesis.versions') || []).filter(function (v) { return of(v.sim_success, v.sim_total); }).map(function (v) {
+  var pass = v.sim_success / v.sim_total >= GATE;
+  return { n: v.version, score: of(v.sim_success, v.sim_total), k: v.sim_success, of: v.sim_total, time: sec(v.median_time_s), phase: v.phase,
+    state: v.accepted === false ? 'rejected' : pass ? 'accepted' : 'sent back', refusals: v.refusals || {} };
+});
+var last = vers.filter(function (v) { return v.state === 'accepted'; }).pop();
+
+/* ---------- slides ---------- */
+function fact(f, bar) {
+  if (!f || !f.value) return '';
+  var m = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(f.text || ''), r = bar && /([\d.]+) of ([\d.]+)/.exec(f.value);
+  return '<div class="fact"><div class="n">' + esc(f.value) + '</div>' +
+    (r ? '<div class="time"><i style="width:' + (100 * r[1] / r[2]).toFixed(2) + '%"></i><i></i></div>' : '') +
+    '<p>' + esc(m ? m[1] : f.text) + '</p>' +
+    '<a class="src" target="_blank" rel="noopener" href="' + esc(f.url) + '">' + esc((m ? m[2] + '. ' : '') + f.source) + '</a></div>';
+}
+function lane(cls, name, total, wait, note) {
+  if (!ok(total)) return '';
+  return '<div class="lane ' + cls + '" data-total="' + total + '" data-wait="' + (wait || 0) + '"><div class="cap"><b>' + name + '</b><span class="n">' + sec(total) + '</span></div>' +
+    '<div class="track"><i class="w"></i><i class="m"></i></div>' + note + '</div>';
+}
+function cells(r, name, note) {
+  if (!r || !r.agent || !r.policy) return '';
+  var a = r.agent, p = r.policy, s = r.synthesis || {};
+  function td(v, cls, none) { return '<td class="' + (v == null ? 'z' : cls) + '">' + (v == null ? (none || '') : v) + '</td>'; }
+  return '<tr><th>' + name + ' <small>' + note + '</small></th>' +
+    td(of(a.successes, a.episodes), a.successes === 0 ? 'f' : '') + td(sec(a.median_wall_s), '', 'no success') + td(usd(a.usd_per_episode), '') +
+    td(of(p.sim_success, p.sim_total), 'p') + td(sec(p.median_time_s), 'p', 'no success') + td(usd(p.usd_per_episode), 'p') +
+    td(L`${dec(s.minutes)} min` || null, '') + td(usd(s.usd), '') + '</tr>';
+}
+function short(name) { return esc(String(name || '').split(' via ')[0]); }
+var pageUrl = /^https?:$/.test(location.protocol) ? (location.origin + location.pathname.replace(/[^/]*$/, '')) : null;
+
+var CHIPS = { problem: 'Problem and company potential', value: 'Product and user value', demo: 'Demo clarity', tech: 'Technical execution and Token Factory use', adv: 'Measurable model advantage', resp: 'Responsible design' };
+var clA = of(get(cl, 'agent.successes'), get(cl, 'agent.episodes')), clP = of(get(cl, 'policy.sim_success'), get(cl, 'policy.sim_total'));
+var hOn = held('nemotron-default-reasoning'), hCl = held('claude-sonnet-5.5');
+var usdOn = usd(get(on, 'agent.usd_per_episode')), usdCl = usd(get(cl, 'agent.usd_per_episode'));
+var slides = [
+  { win: [0, 30], cls: 's1', chip: CHIPS.problem, html: `
+    <div class="g"><div class="l">
+      <h1 class="t">“Does our data leave the company?”</h1>
+      <p class="lead">A robot steered live by a cloud model sends a camera picture out of the building. On every turn.</p>
+      <p class="brand"><b>CaaP</b>Code as a Policy</p>
+    </div><div class="r">
+      <div class="fact"><div class="n">30 of 30</div><p>businesses I talked to this summer asked me about privacy.</p><span class="src">My own conversations about AI, summer 2026</span></div>
+      <div class="fact"><div class="n">66%</div><p>Two out of three German companies that use AI name data protection as an obstacle, more than any other reason.</p>
+        <a class="src" target="_blank" rel="noopener" href="https://www.bitkom.org/Presse/Presseinformation/Erstmals-nutzt-Mehrheit-Unternehmen-KI">Bitkom, 14 September 2026, 343 companies</a></div>
+    </div></div>` },
+
+  { win: [30, 57], cls: 'sT', chip: CHIPS.problem, html: `
+    <h2 class="h">Steering live, the model you can own<br>is the weaker pilot.</h2>
+    <table class="bt xl"><thead><tr><th>Steering the arm live</th><th>Success</th><th>Time per success</th></tr></thead><tbody>
+      ${L`<tr><th>Claude Sonnet 5.5 <small>closed</small></th><td>${clA}</td><td>${sec(get(cl, 'agent.median_wall_s'))}</td></tr>`}
+      ${L`<tr class="hi"><th>Nemotron 3.5 Super VL <small>open weights</small></th><td>${D.onA}</td><td>${sec(D.wall)}</td></tr>`}
+    </tbody></table>
+    <p class="foot">Simulation, one task, ten episodes, one run per row.${F.amp1 ? ' Apple AMP1, November 2026: ' + esc(F.amp1.value) + ' of an average successful real trial were spent waiting for the model.' : ''}</p>` },
+
+  { win: [57, 147], cls: 's3', chip: CHIPS.value + ' · ' + CHIPS.demo, html: `
+    <h2 class="t">One sentence in. One Python file out.</h2>
+    <div class="demo">
+      <div class="clip c0"><div class="cap"><b>Steering live</b><span>simulator, recorded today</span></div><video muted playsinline preload="auto" data-k="k0" data-src="media/agent_clip.mp4"></video></div>
+      <div class="clip c1"><div class="cap"><b>The file runs alone</b><span>simulator, recorded today</span></div><video muted playsinline preload="auto" data-k="k1" data-src="media/policy_run.mp4,media/sim_policy.mp4"></video></div>
+      <div class="lanes">
+        ${lane('agent', 'Steering live', D.wall, D.llm, L`<p><span>waiting for the model, ${sec(D.llm)} in total</span><span>moving</span></p>`)}
+        ${lane('file1', 'The file runs alone', D.time, 0, L`<p><span>moving, with ${D.zero} model calls</span></p>`)}
+        <p class="note">${L`<b>On the physical arm the file worked ${D.real} times.</b> `}${D.wall && D.time ? 'Same model, same task. Median of the successful episodes in simulation. Played ' + SPEEDUP_PLAY + ' times faster than real time.' : ''}</p>
+      </div>
+      <div class="clip c2"><div class="cap"><b>Stuck, then rescued</b><span>simulator, recorded today</span></div><video muted playsinline preload="auto" data-k="k2" data-src="media/sim_rescue.mp4"></video></div>
+      <div class="term"><img src="img/rescue.svg" alt="Terminal output of a takeover: the file says the gripper closed on nothing, the supervisor takes over and finishes."><p>Real output. The file gives up, the supervisor finishes.</p></div>
+    </div>
+    <div class="how"><p>${L`How the file gets written: ${vers.length || null} versions in ${D.offMin} minutes for ${D.offUsd}.`}</p>
+      <span><button class="btn ui" id="play" type="button">Play the versions</button><a class="btn ui" href="index.html#replay" target="_blank" rel="noopener">Open the full replay</a></span></div>
+    <div class="strip">${vers.map(function (v) {
+      var pips = ''; for (var i = 0; i < v.of; i++) pips += '<i style="--i:' + i + '"' + (i < v.k ? ' class="y"' : '') + '></i>';
+      return '<div class="v ' + (v === last ? 'fin' : v.state === 'accepted' ? 'yes' : 'no') + '"><div class="n">' + v.score + '<span>v' + v.n + '</span></div><div class="pips">' + pips + '</div><em>' + (v === last ? 'final file' : v.state) + '</em></div>';
+    }).join('')}</div>` },
+
+  { win: [147, 173], cls: 'sT', chip: CHIPS.adv, html: `
+    <h2 class="h">The same model, used both ways:${L`<br><span class="am">${D.speed} times faster.</span>`}</h2>
+    <table class="bt lg"><thead><tr><th>Nemotron 3.5 Super VL</th><th>Success</th><th>Time per success</th><th>Model calls</th><th>Cost per episode</th></tr></thead><tbody>
+      ${L`<tr><th>Steering live</th><td>${D.onA}</td><td>${sec(D.wall)}</td><td>${dec(get(on, 'agent.calls_per_episode'))}</td><td>${usdOn}</td></tr>`}
+      ${L`<tr class="hi"><th>The file it wrote</th><td>${D.onP}</td><td>${sec(D.time)}</td><td>${D.zero}</td><td>${usd(get(on, 'policy.usd_per_episode'))}</td></tr>`}
+    </tbody></table>
+    <p class="foot">${L`<b>On the physical arm: ${D.real}.</b> `}${L`Writing the file, once: ${D.onMin} minutes and ${usd(get(on, 'synthesis.usd'))}. `}Simulation, one task, one run per row.</p>` },
+
+  { win: [173, 203], cls: 'sT', chip: CHIPS.adv, html: `
+    <h2 class="h">As a pilot the open model loses.<br><span class="am">As an author it draws level.</span></h2>
+    <table class="bt"><thead><tr><th></th><th>Nemotron 3.5 Super VL<br>open weights</th><th>Claude Sonnet 5.5<br>closed</th></tr></thead><tbody>
+      ${L`<tr><th>As the pilot, steering live</th><td>${D.onA}</td><td>${clA}</td></tr>`}
+      ${L`<tr><th>As the author, the ten placements of the loop</th><td>${D.onP}</td><td>${clP}</td></tr>`}
+      ${L`<tr class="hi"><th>As the author, fifty new placements</th><td>${hOn}</td><td>${hCl}</td></tr>`}
+      ${L`<tr><th>Model calls while the file runs</th><td>${D.zero}</td><td>${int(get(cl, 'policy.llm_calls'))}</td></tr>`}
+    </tbody></table>
+    <p class="foot">Simulation, one task, one run per row.${usdOn && usdOn === usdCl ? ' Per live episode both models cost ' + usdOn + '.' : ''}</p>` },
+
+  { win: [203, 236], cls: 'sT', chip: CHIPS.tech, html: `
+    <h2 class="h">What leaves the building?</h2>
+    <table class="bt tx"><thead><tr><th></th><th>Live agent on a closed API</th><th>CaaP, Nemotron on<br>Nebius Token Factory</th><th>CaaP, Nemotron on<br>your own server</th></tr></thead><tbody>
+      <tr><th>While the program is written</th><td>no program exists in advance</td><td>the task, test results and pictures</td><td>nothing</td></tr>
+      <tr class="hi"><th>While the robot works</th><td class="bad">a camera picture on every turn</td><td>nothing</td><td>nothing</td></tr>
+      <tr><th>When it gets stuck</th><td>a camera picture on every turn</td><td>the file, the log and a picture</td><td>nothing</td></tr>
+      <tr class="lo"><th>What I ran today</th><td>simulation</td><td>simulation</td><td>the whole loop with every outside connection blocked and a stand-in model</td></tr>
+    </tbody></table>
+    <p class="foot">Nemotron 3.5 Super VL is an open-weights model: anyone can download it, change it and use it commercially. NVIDIA lists one RTX PRO 6000 or one H200 as enough for the 4-bit version.</p>` },
+
+  { win: [236, 268], cls: 'sT', chip: CHIPS.resp, html: `
+    <h2 class="h">It does not improvise. It stops, says why,<br><span class="mg">and a supervisor takes over.</span></h2>
+    ${hasSup ? `<table class="bt lg"><thead><tr><th>Fifty new placements</th><th>Success</th><th>Model calls</th></tr></thead><tbody>
+      ${L`<tr><th>The file alone</th><td>${of(sup.policy_success, sup.episodes)}</td><td>${D.zero}</td></tr>`}
+      ${L`<tr class="hm"><th>The file with its supervisor</th><td>${of(sup.with_supervisor, sup.episodes)}</td><td class="tx">only in the ${sup.takeovers} episodes that needed help</td></tr>`}
+    </tbody></table>` : ''}
+    <div class="rules">
+      <p>A rescue never counts as a success of the file.</p>
+      <p>On the real arm a person presses a key first. Every time.</p>
+      <p>Model code runs in a sandbox. No files, no network, no keys.</p>
+    </div>
+    <p class="foot">${hasSup ? L`${sup.takeovers} takeovers, ${sup.rescued} rescued, ${usd(sup.usd_per_takeover)} each. ` : ''}The supervisor is the same open model. Simulation, one run.</p>` },
+
+  { win: [268, 300], cls: 's7', chip: CHIPS.problem, html: `
+    <h2 class="t">Written by a model you can own.<br><span class="am">Run with no model at all.</span></h2>
+    <div class="cols">
+      <div><h3>True today</h3><p>${D.real ? 'One task, built in one day. On the physical arm: ' + D.real + '. The rest is simulation.' : 'One task, in simulation, built in one day.'}</p></div>
+      <div><h3>Next</h3><p>${D.real ? 'More trials on the physical arm.' : 'The physical arm.'} Nemotron on a server I own. A second task.</p></div>
+      <div><h3>Who pays <span class="tag">Hypothesis</span></h3><p>The company that runs the robot cell, or its integrator. A licence per cell.</p></div>
+    </div>
+    <p class="ask">I ask for: three pilot cells where pictures must not leave the building.</p>
+    <p class="links"><a href="https://rokbenko.github.io/caap/" target="_blank" rel="noopener">rokbenko.github.io/caap</a><a href="https://github.com/rokbenko/caap" target="_blank" rel="noopener">github.com/rokbenko/caap</a></p>
+    <p class="foot">Claude Code wrote the repository, the page and this deck.</p>` }
+];
+
+/* ---------- speaker notes: first person, about 660 words ---------- */
+var v1 = vers[0], vPass = vers.filter(function (v) { return v.state === 'accepted'; })[0];
+var NOTES = [
+  [ 'This summer I talked to thirty businesses about AI. Every one of them asked me about privacy. Does our data leave the company?',
+    'And it is not only my thirty. In Germany, two out of three companies that use AI name data protection as an obstacle, says Bitkom.',
+    'I build robots. For a robot, today\'s honest answer is yes. A robot steered live by a cloud model sends a camera picture of your work cell out of the building. On every turn.' ],
+  [ 'And the robot waits. Apple measured it last month.',
+    L`In an average successful trial their robot waited for the model for ${F.amp1 ? esc(F.amp1.value).replace(/ s$/, ' seconds') : null}.`,
+    L`In my simulation Claude Sonnet, a closed model, finished ${clA}.`,
+    L`Nemotron, an open model that a company can host itself, finished ${D.onA} at ${int(D.wall)} seconds each.`,
+    'So the private choice is the weaker pilot. I did not accept that.' ],
+  [ 'So I changed the model\'s job. It does not steer. It writes. One sentence in, one Python file out. A simulator tests it, the model fixes what failed, and then the file runs alone. This is CaaP, Code as a Policy.',
+    '[Press P.]', 'This is a replay of today\'s run. Nemotron, on Nebius Token Factory, writes version one.',
+    v1 ? L`It solves ${v1.score}. The simulator says why: too fast.` : '',
+    vPass ? L`Version ${vPass.n}: ${vPass.score}. That passes the gate.` : '',
+    L`${vers.length || null} versions, under two minutes, two cents.`,
+    '[Press V for the first film.]', 'Now the file at work. Simulator, recorded today, with every outside connection blocked. No model. No network. It is one Python file. A person can read it and approve it before a motor moves.',
+    '[Press V for the second film.]', 'And when it gets stuck? The gripper closes on nothing. The file stops and says so. The supervisor takes over where the arm stopped. It writes a few lines and looks at the result. One move is refused as too fast. It gives that step more time. And it finishes. Four turns, 57 seconds, one and a half cents.',
+    '[Press V to close the film.]' ],
+  [ 'First baseline: the same model, used both ways.',
+    L`Nemotron steering live: ${D.onA}, ${int(D.wall)} seconds per cube, about seven model calls.`,
+    L`The file it wrote: ${D.onP}, ${dec(D.time)} seconds, ${D.zero} calls.`,
+    L`${D.speed} times faster, because the robot stops waiting.`,
+    'Writing it took eleven minutes and ten cents, once. All of this is simulation, one run per row.',
+    L`On the physical arm the file worked ${D.real} times.` ],
+  [ 'Second baseline: open against closed. As a pilot, Nemotron loses.',
+    L`${D.onA} against ${clA}.`,
+    L`As an author inside my loop: ${D.onP} against ${clP} on the training placements.`,
+    L`And on fifty placements no loop has ever seen: ${hOn} against ${hCl}.` + (hOn && hOn === hCl ? ' The same score.' : ''),
+    'One run each, so I claim only this. On this task the tests and the feedback closed the gap. Choosing the model you can own cost no quality.' ],
+  [ 'What leaves the building? Live agent on a closed API: a picture, on every turn. CaaP, while the robot works: nothing. The model sees data only while the file is written, or when it gets stuck.',
+    'Today that model ran on Nebius Token Factory. But its weights are open. One switch points CaaP at a server in your own building and refuses everything else.',
+    'I tested the whole loop with every outside connection blocked. The real model on my own server is next.' ],
+  [ 'A frozen file will meet something new. It does not improvise. It stops and says why. Then a supervisor takes over, the same open model.',
+    hasSup ? L`On fifty new placements the file finished ${of(sup.policy_success, sup.episodes)} alone and ${of(sup.with_supervisor, sup.episodes)} with its supervisor.` : '',
+    'A rescue never counts as a success of the file. The supervisor\'s code is new, so on the real arm a person presses a key first, every time. And all model code runs in a sandbox with no files, no network and no keys.' ],
+  [ D.real ? 'True today: one task, built in one day, first trials on the physical arm, the rest in simulation.' : 'True today: one task, in simulation, built in one day.',
+    D.real ? 'Next: more trials on the arm, Nemotron on a server I own, and a second task.' : 'Next: the physical arm, Nemotron on a server I own, and a second task.',
+    'Will companies pay? I believe so, per robot cell. That is a hypothesis. So my ask is simple. If you know a manufacturer or an integrator who may not send pictures out of the building, introduce me. I want three pilot cells.',
+    'CaaP. Written by a model you can own. Run with no model at all.' ]
+].map(function (a) { return a.filter(Boolean).join(' ').replace(/\[(.*?)\]/g, '<em>[$1]</em>'); });
+
+/* ---------- build ---------- */
+var $ = function (q, el) { return (el || document).querySelector(q); }, $$ = function (q, el) { return Array.prototype.slice.call((el || document).querySelectorAll(q)); };
+var stage = $('#stage'), notes = $('#notes'), help = $('#help');
+stage.innerHTML = slides.map(function (s, i) {
+  return '<section class="slide ' + s.cls + '" aria-label="Slide ' + (i + 1) + '"><p class="chip">' + s.chip + '</p>' + s.html + '<span class="num">' + (i + 1) + ' / ' + slides.length + '</span></section>';
+}).join('') + '<div id="timer" class="ui" hidden></div>';
+help.innerHTML = '<h4>Keys</h4><dl>' + [['→ ↓ Space PageDown', 'next slide'], ['← ↑ PageUp', 'previous slide'], ['1 to 8', 'go to a slide'], ['click', 'right edge next, left edge back'], ['V', 'play the films or the time bars on slide 3'],
+  ['P', 'play the versions on slide 3'], ['F', 'full screen'], ['N', 'speaker notes'], ['T', 'start the timer, then hide or show it'], ['R', 'timer back to 0:00'], ['?', 'this help']]
+  .map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + k[1] + '</dd>'; }).join('') + '</dl>';
+var els = $$('.slide'), cur = -1, calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function clock(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
+
+/* ---------- slide 3: time bars, versions, clips ---------- */
+var lanes = $$('.lane'), maxT = Math.max.apply(null, [1].concat(lanes.map(function (l) { return +l.dataset.total; }))), raf = 0, stepT = 0;
+function drawRace(t) {
+  lanes.forEach(function (l) {
+    var total = +l.dataset.total, wait = +l.dataset.wait, now = Math.min(t, total);
+    $('.w', l).style.width = 100 * Math.min(now, wait) / maxT + '%';
+    $('.m', l).style.width = 100 * Math.max(0, now - wait) / maxT + '%';
+    $('.n', l).textContent = now.toFixed(1) + ' s';
+  });
+}
+function race() {
+  cancelAnimationFrame(raf);
+  if (calm) return drawRace(1e9);
+  var t0 = null;
+  raf = requestAnimationFrame(function f(now) {
+    if (t0 === null) t0 = now;
+    var t = (now - t0) / 1000 * SPEEDUP_PLAY;
+    drawRace(t);
+    if (t < maxT) raf = requestAnimationFrame(f);
+  });
+}
+function versions() {
+  clearTimeout(stepT);
+  var c = $$('.v'), i = 0;
+  c.forEach(function (e) { e.classList.add('wait'); });
+  stepT = setTimeout(function f() { if (i < c.length) { c[i++].classList.remove('wait'); stepT = setTimeout(f, 800); } }, 350);
+}
+function settle() { cancelAnimationFrame(raf); clearTimeout(stepT); drawRace(1e9); $$('.v').forEach(function (e) { e.classList.remove('wait'); }); }
+/* V shows the films large, one after the other: first press the first film, next press the next one, last press back to the slide. */
+var film = -1;
+function shownClips() { return $$('.clip video').filter(function (v) { return v.parentNode.offsetParent; }); }
+function showFilm(n) {
+  var shown = shownClips(), v, p;
+  $$('.clip').forEach(function (c) { c.classList.remove('big'); });
+  $$('.clip video').forEach(function (x) { x.pause(); });
+  film = n >= 0 && n < shown.length ? n : -1;
+  if (film < 0) return;
+  v = shown[film];
+  v.parentNode.classList.add('big');
+  try { v.currentTime = 0; } catch (e) {}
+  p = v.play(); if (p && p.catch) p.catch(function () {});
+}
+function playClips() {
+  if (!shownClips().length) return race();
+  showFilm(film + 1);
+}
+/* Every clip has a list of films. The first one that exists is used. Without a film the fallback stays: the time bars and the terminal picture. */
+$$('.clip video').forEach(function (v) {
+  var demo = $('.demo'), cls = v.dataset.k, list = v.dataset.src.split(','), web = /^https?:$/.test(location.protocol) && window.fetch, i = -1;
+  v.muted = true;
+  function next() {
+    demo.classList.remove(cls);
+    if (++i >= list.length) return;
+    /* Online, the whole clip is fetched first, so it plays even when the network is gone on stage. */
+    if (web) fetch(list[i]).then(function (r) { if (!r.ok) throw 0; return r.blob(); }).then(function (b) { v.src = URL.createObjectURL(b); }).catch(next);
+    else v.src = list[i];
+    v.poster = list[i].replace('.mp4', '.jpg');
+  }
+  v.addEventListener('loadedmetadata', function () {
+    var c = $('.cap span', v.parentNode);
+    if (c) c.textContent = /policy_run/.test(list[i] || '') ? 'physical arm, recorded today' : 'simulator, recorded today';
+    demo.classList.add(cls);
+  });
+  v.addEventListener('error', next);
+  v.addEventListener('click', function () { showFilm(v.parentNode.classList.contains('big') ? -1 : shownClips().indexOf(v)); });
+  next();
+});
+$('.term img').addEventListener('error', function () { $('.term').style.visibility = 'hidden'; });
+$('#play').addEventListener('click', versions);
+
+/* ---------- navigation ---------- */
+function fit() {
+  var W = window.innerWidth, H = window.innerHeight - (notes.hidden ? 0 : notes.offsetHeight), k = Math.min(W / 1920, H / 1080);
+  stage.style.transform = 'translate(' + Math.round((W - 1920 * k) / 2) + 'px,' + Math.round((H - 1080 * k) / 2) + 'px) scale(' + k + ')';
+}
+function fillNotes() {
+  var w = slides[cur].win;
+  notes.innerHTML = '<h4>Slide ' + (cur + 1) + '<span>' + clock(w[0]) + ' to ' + clock(w[1]) + '</span></h4><p>' + NOTES[cur] + '</p>';
+  notes.scrollTop = 0;
+}
+function go(i) {
+  i = Math.max(0, Math.min(slides.length - 1, i));
+  if (i === cur) return;
+  if (cur === 2) { settle(); showFilm(-1); }
+  cur = i;
+  els.forEach(function (e, j) { e.classList.toggle('on', j === i); e.setAttribute('aria-hidden', j === i ? 'false' : 'true'); });
+  $('#bar i').style.width = 100 * (i + 1) / slides.length + '%';
+  if (location.hash !== '#' + (i + 1)) location.replace('#' + (i + 1));
+  fillNotes(); fit(); tick();
+  if (i === 2) race();
+}
+function fromHash() { var n = parseInt(location.hash.slice(1), 10); go(n >= 1 ? n - 1 : Math.max(0, cur)); }
+
+/* ---------- timer, notes, help, full screen ---------- */
+var t0 = null, timer = $('#timer');
+function tick() {
+  if (t0 === null) return;
+  var s = (Date.now() - t0) / 1000, end = slides[cur].win[1];
+  timer.innerHTML = clock(s) + '<span> / ' + clock(end) + '</span>';
+  timer.classList.toggle('late', s > end);
+}
+setInterval(tick, 250);
+function full() {
+  var d = document, e = d.documentElement;
+  if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else { var f = e.requestFullscreen || e.webkitRequestFullscreen, p = f && f.call(e); if (p && p.catch) p.catch(function () {}); }
+}
+window.addEventListener('keydown', function (e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  var k = e.key, done = true;
+  if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || (k === ' ' && !e.shiftKey)) go(cur + 1);
+  else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === ' ') go(cur - 1);
+  else if (k === 'Home') go(0);
+  else if (k === 'End') go(slides.length - 1);
+  else if (/^[1-9]$/.test(k) && +k <= slides.length) go(+k - 1);
+  else if (k === 'f' || k === 'F') full();
+  else if (k === 'n' || k === 'N') { notes.hidden = !notes.hidden; fit(); }
+  else if (k === 't' || k === 'T') { if (t0 === null) { t0 = Date.now(); timer.hidden = false; } else timer.hidden = !timer.hidden; tick(); }
+  else if (k === 'r' || k === 'R') { if (t0 !== null) { t0 = Date.now(); tick(); } }
+  else if (k === '?' || k === 'h' || k === 'H') help.hidden = !help.hidden;
+  else if (k === 'Escape' && !help.hidden) help.hidden = true;
+  else if ((k === 'p' || k === 'P') && cur === 2) versions();
+  else if ((k === 'v' || k === 'V') && cur === 2) playClips();
+  else done = false;
+  if (done) e.preventDefault();
+}, true);
+function edge(e) { return e.clientX < window.innerWidth * 0.1 ? -1 : e.clientX > window.innerWidth * 0.9 ? 1 : 0; }
+function busy(e) { return e.target.closest && e.target.closest('a,button,video,#notes,#help'); }
+document.addEventListener('click', function (e) {
+  if (busy(e)) { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return; }
+  if (!help.hidden) { help.hidden = true; return; }
+  if (edge(e)) go(cur + edge(e));
+});
+var idle = 0;
+document.addEventListener('mousemove', function (e) {
+  document.body.classList.remove('idle');
+  document.body.style.cursor = edge(e) && !busy(e) ? 'pointer' : '';
+  clearTimeout(idle); idle = setTimeout(function () { document.body.classList.add('idle'); }, 2500);
+});
+window.addEventListener('hashchange', fromHash);
+window.addEventListener('resize', fit);
+window.addEventListener('beforeprint', settle);
+drawRace(1e9);
+fromHash();
+}());
+</script>
+</body>
+</html>
