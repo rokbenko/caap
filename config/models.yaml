@@ -16,6 +16,9 @@ providers:
   nvidia:    {base_url: "https://integrate.api.nvidia.com/v1", key_env: NVIDIA_API_KEY}
   anthropic: {base_url: "https://api.anthropic.com/v1/", key_env: ANTHROPIC_API_KEY}
   openai:    {base_url: "https://api.openai.com/v1", key_env: OPENAI_API_KEY}
+  # Your own machine: any OpenAI-compatible server (vLLM, SGLang, NVIDIA NIM). No key. CAAP_LOCAL_BASE_URL
+  # points it at another machine in the building, for example http://gpu-box:8000/v1
+  local:     {base_url: "http://localhost:8000/v1", base_url_env: CAAP_LOCAL_BASE_URL, key_env: null, display: "your own machine"}
   stub:      {base_url: null, key_env: null}   # offline: replies with policies/seed_policy.py
 
 # open_weights is shown on the site and in the form. price_per_mtok is USD per 1M tokens.
@@ -49,6 +52,16 @@ models:
     json_schema: true
     max_tokens_default: 16000
     reasoning: {param: reasoning_effort, code: low, judge: none, agent: low, honoured: documented}
+    price_per_mtok: {in: 0.0, out: 0.0}
+
+  nemotron_super_vl_local:               # the same open weights on your own machine: the id is the name your server gives the model
+    provider: local
+    id: nvidia/Nemotron-3.5-Super-VL
+    open_weights: true
+    vision: true
+    json_schema: true
+    max_tokens_default: 16000
+    reasoning: {param: reasoning_effort, code: low, judge: none, agent: low, honoured: unverified}
     price_per_mtok: {in: 0.0, out: 0.0}
 
   kimi_k31_pro_nebius:

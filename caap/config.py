@@ -284,6 +284,8 @@ class Config:
         """Model key for a role. Order: `override` (a CLI flag) > cfg.overrides > CAAP_<ROLE> env >
         defaults in models.yaml. A model key passed as the role resolves to itself."""
         role = (role or "").strip()
+        if self.only_model:
+            return self._only(override or self.overrides.get(role) or (role if role not in ROLES and role not in self.defaults else None))
         if override and override.strip():
             return self.model(override).key
         if role in self.overrides and self.overrides[role]:
@@ -303,8 +305,29 @@ class Config:
                 f"unknown role {role!r}: use one of {', '.join(ROLES)} or a model key"
             ) from None
 
+    @property
+    def only_model(self) -> str | None:
+        """CAAP_ONLY_MODEL: the one model any role may call. For companies whose data must not leave the
+        building: set it to a model on their own machine and no other endpoint is ever contacted."""
+        return (self.env_get("CAAP_ONLY_MODEL") or "").strip() or None
+
+    def _only(self, wanted: str | None) -> str:
+        allowed = self.model(str(self.only_model))
+        if not wanted or not wanted.strip():
+            return allowed.key
+        spec = self.model(wanted)
+        if spec.base_key != allowed.base_key:
+            raise ConfigError(f"CAAP_ONLY_MODEL={allowed.key} is set, so {spec.key} may not be called")
+        return spec.key
+
+    def may_call(self, provider: str) -> bool:
+        """False when CAAP_ONLY_MODEL names a model of another provider. Asked before any client is built."""
+        return not self.only_model or self.model(self.only_model).provider == provider
+
     def fallback_chain(self) -> list[str]:
         """Model keys tried after the primary one: CAAP_FALLBACK, else defaults.fallback_chain."""
+        if self.only_model:
+            return [self.model(self.only_model).key]
         raw = self.env_get("CAAP_FALLBACK")
         if raw:
             keys = [k.strip() for k in raw.split(",") if k.strip()]
@@ -551,7 +574,7 @@ def load_config(
     providers = {
         str(name): ProviderSpec(
             name=str(name),
-            base_url=(row or {}).get("base_url"),
+            base_url=(env.get(str((row or {}).get("base_url_env") or "")) or "").strip() or (row or {}).get("base_url"),
             key_env=(row or {}).get("key_env"),
             display=str((row or {}).get("display") or ""),
         )

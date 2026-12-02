@@ -713,6 +713,8 @@ class LLM:
         return _Request(kwargs, json_schema)
 
     def _client(self, provider: str) -> Any:
+        if not self.cfg.may_call(provider):  # the last gate before anything could leave this machine
+            raise LLMError(f"CAAP_ONLY_MODEL={self.cfg.only_model} is set: {provider} is never contacted")
         with self._lock:
             client = self._clients.get(provider)
             if client is None:
