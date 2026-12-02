@@ -40,7 +40,7 @@ def _svg_template() -> str | None:
         from rich._export_format import CONSOLE_SVG_FORMAT
     except ImportError:  # pragma: no cover - private module moved
         return None
-    text = re.sub(r"\s*@font-face\s*\{\{.*?\}\}", "", CONSOLE_SVG_FORMAT, flags=re.S)
+    text = re.sub(r"\s*@font-face\s*\{\{.*?\}\}", "", CONSOLE_SVG_FORMAT, flags=re.DOTALL)
     return text.replace("font-family: Fira Code, monospace;", f"font-family: {_FONT_STACK};")
 
 

@@ -20,23 +20,24 @@ import sys
 import threading
 import time
 import weakref
+from collections.abc import Callable
 from pathlib import Path
-from typing import IO, Any, Callable
+from typing import IO, Any
 
 from rich.console import Console, Group, RenderableType
 from rich.live import Live
 from rich.text import Text
 
-from caap.events import Event, RunFinished, RunStarted
+from caap.events import Event, RunFinished
 from caap.ui import components as c
 from caap.ui import fmt, theme
 from caap.ui.console import live_ok, make_console, recorder, save_recording
 from caap.ui.state import RunState, VersionView
 
-_ACTIVE: "weakref.ReferenceType[RichRenderer] | None" = None
+_ACTIVE: weakref.ReferenceType[RichRenderer] | None = None
 
 
-def active_renderer() -> "RichRenderer | None":
+def active_renderer() -> RichRenderer | None:
     """The running Rich renderer, if any (so a key prompt can pause the Live view)."""
     return _ACTIVE() if _ACTIVE is not None else None
 
