@@ -1,21 +1,23 @@
 # Lovable pack: build the hosted product page and the pitch deck
 
-**What this is.** A paste-ready prompt pack for [Lovable](https://lovable.dev) (an AI app builder that publishes public `*.lovable.app` sites). Pasting four blocks, in order, produces one small static website with four routes:
+**What this is.** A paste-ready prompt pack for [Lovable](https://lovable.dev) (an AI app builder that publishes public `*.lovable.app` sites). Pasting four blocks, in order, produces one small static website with four routes. **This site is the live product link** for the submission form.
 
 | Route | What it is |
 |---|---|
 | `/` | the product page (problem first, then proof, models, guardrails, company) |
 | `/run` | the replay viewer (one card per policy version) |
-| `/results` | the comparison tables (live agent vs frozen policy; open vs closed coder) |
+| `/results` | table A (live agent vs frozen policy) and, only if `report.json` carries a `bench` block, the coder comparison (table B) and the no-model baseline |
 | `/slides` | the 7-slide, 5-minute pitch deck with speaker notes, timer and a print view |
 
-Every number on the site is read at runtime from `/data/report.json` (the schema in `caap/report_schema.py`). Until the real run exists it holds the illustrative fixture, and every route says so in an amber banner. At 14:10 you swap in the real file and the real videos (see [CHECKLIST.md](CHECKLIST.md)).
+Every number on the site is read at runtime from `/data/report.json` (the schema in `caap/report_schema.py`, written by `caap report --json-report`). Until the real run exists it holds the illustrative fixture, and every route says so in an amber banner. At 14:10 you swap in the real file and the real videos (see [CHECKLIST.md](CHECKLIST.md)).
+
+**What shows depends on what the report holds.** With no `agent` there is no comparison A; with no `bench` block there is no table B, no no-model baseline and not a word about other coders or closed models. Slide 5 and form answer D3 follow the same rule. The table is in [COPY.md](COPY.md) section 0.
 
 | File | Use |
 |---|---|
 | [PROMPT.md](PROMPT.md) | the blocks to paste: A, Instructions, B, C, D, plus fix-it snippets |
 | [COPY.md](COPY.md) | all page and slide copy with `{bindings}`, the Q&A cheat sheet, the form answers |
-| [CHECKLIST.md](CHECKLIST.md) | the 14:10 swap, the incognito test, stage-computer risks, the PDF fallback |
+| [CHECKLIST.md](CHECKLIST.md) | the 14:10 swap, the incognito test, stage-computer risks, the PDF fallback, how to type the `bench` block |
 | `scripts/make_media.ps1` | turns a screen or phone recording into the site's MP4 and poster |
 
 ## Who does what
@@ -25,7 +27,9 @@ Every number on the site is read at runtime from `/data/report.json` (the schema
 | Create the Lovable project, paste the blocks, accept or reject each build | yes | cannot operate Lovable |
 | Publish, and set the site to Public | yes | no |
 | Connect GitHub sync | yes | no |
-| 14:10 swap: copy `report.json`, run `make_media.ps1`, commit, push | start it | yes |
+| Run the coders and the agent baseline (`caap run --coder`, `caap baseline agent`) | yes (agents never touch the arm) | no |
+| Type the `bench` block from the run reports (CHECKLIST section F), only if you want table B | decide | yes, from the numbers in the run files |
+| 14:10 swap: rebuild the report, copy `report.json`, run `make_media.ps1`, commit, push | start it | yes |
 | Click **Publish changes** after the swap | yes | no |
 | Small copy fixes (edit `src/content/site.ts` or `slides.ts`) | decide | yes |
 | Layout or behaviour changes | paste a prompt in Lovable | avoid |
@@ -56,22 +60,22 @@ Do A to D in one sitting, publish, and connect GitHub before you go back to the 
 8. **Review as a judge would** (10 minutes, on desktop and at phone width):
    - The first thing `/` says is the problem, not the technology.
    - Every mention of the customer or willingness to pay carries "Hypothesis, not validated".
-   - Closed models are labelled "Closed: benchmark baseline only".
+   - Closed models, where the data holds one, are labelled "Closed: benchmark baseline only".
    - Apple's AMP1 and Poke & Wiggle are credited as inspiration, with "No Apple code is included".
    - RoboLab-120 appears only as a roadmap line.
    - No stock photos, logos, testimonials or customer names; every external number has a linked source.
    - The amber banner is on `/`, `/run`, `/results` and (inside the stage) `/slides`.
 9. **Publish.** Click **Publish** (top right). The **Website URL** field suggests a `*.lovable.app` address based on the project; edit it to something short if you like. Open the visibility row and choose **Public** ("anyone with the URL can visit"; on Free and Pro it is the default). Click **Publish**; the dialog says "Your website is live." Copy the address. Only this setting matters to judges: the separate "project access" setting only controls who can open the project in the editor.
 10. **Incognito test.** Run list C in [CHECKLIST.md](CHECKLIST.md) on the published address, in an incognito window. If `/slides` gives a 404 when opened directly, paste fix-it **F1** (HashRouter) and republish; then every public address is `https://<name>.lovable.app/#/slides` and so on.
-11. **Connect GitHub.** **Project settings**, **Git**, **GitHub**, **Add connection**, **Add account**; in the GitHub popup choose `rokbenko` and **Install & Authorize** (allow popups if nothing opens). Back in **Git**, click **Connect** next to the account. Lovable creates a private repository and starts two-way sync on its default branch (usually `main`). Do not delete the repository (that stops the sync); renaming is fine.
+11. **Connect GitHub.** **Project settings**, **Git**, **GitHub**, **Add connection**, **Add account**; in the GitHub popup choose `rokbenko` and **Install & Authorize** (allow popups if nothing opens). Back in **Git**, click **Connect** next to the account. Lovable creates a private repository (that is fine; the site does not need it to be public) and starts two-way sync on its default branch (usually `main`). Do not delete the repository (that stops the sync); renaming is fine.
 12. **Clone it for Claude Code.** Find the repository name on the same screen, or run `gh repo list rokbenko --limit 5`. Then:
     ```powershell
     gh repo clone rokbenko/<repo-name> D:\Development\caap-site
     ```
     Tell the Claude Code session the folder. From now on the one-writer rule applies.
-13. **Idle until 14:10, then swap.** Follow section B of [CHECKLIST.md](CHECKLIST.md): copy `runs\<ts>\report.json` to `public\data\report.json`, make the videos with `scripts\make_media.ps1`, commit and push, wait for Lovable to show the commit, click **Publish**, **Publish changes**, run the incognito list again. The banner disappears because the real report says `"illustrative": false`.
+13. **Idle until 14:10, then swap.** Follow section B of [CHECKLIST.md](CHECKLIST.md): rebuild the report (`caap report <run dir> --md --json-report`), copy `runs\<ts>\report.json` to `public\data\report.json`, make the videos with `scripts\make_media.ps1`, commit and push, wait for Lovable to show the commit, click **Publish**, **Publish changes**, run the incognito list again. The banner disappears because the real report says `"illustrative": false`. If you want table B, type the `bench` block first (section F of the checklist, with the rule that every number comes from a run's own files).
 14. **PDF backup.** Section E of the checklist. Keep one copy on the stage computer's desktop or a USB stick and one at `/media/caap-slides.pdf` on the site (the help overlay of the deck links to it).
-15. **Fill the form** from [COPY.md](COPY.md) section 6 (14:25 to 14:45): live product link is the site address, pitch slides link is `/slides`. Replace every `{binding}` with the real value and never paste a number from the fixture.
+15. **Fill the form** from [COPY.md](COPY.md) section 6 (14:25 to 14:45): live product link is the site address, pitch slides link is `/slides`. Replace every `{binding}` with the real value, delete the ONLY IF paragraphs that your report does not support, and never paste a number from the fixture.
 
 ## Things Lovable does that you should know
 
@@ -79,7 +83,7 @@ Do A to D in one sitting, publish, and connect GitHub before you go back to the 
 - A published site on a free plan can show an "Edit with Lovable" badge. Hiding it (**Project settings**, **Publishing**, **Hide Lovable badge**) needs a Pro plan or above. The deck keeps the bottom-right corner of every slide empty for this reason.
 - Lovable cannot edit a file over 10 MB. Videos still sync from GitHub, but keep them under about 10 MB if you can (`make_media.ps1` tells you).
 - GitHub rejects files over 100 MB. The sync only follows one branch (the default). If a push does not appear in Lovable, the docs say to push any new commit to that branch, for example `git commit --allow-empty -m "Trigger Lovable sync"`.
-- The repository Lovable creates is separate from `rokbenko/caap`. It is private by default; the site does not need it to be public. The main repository must be public by the pitch (slide 7 says so).
+- The repository Lovable creates is separate from `rokbenko/caap`. It is private by default, which is fine. The main repository must be public by the pitch (slide 7 says so).
 
 ## If something goes wrong
 
@@ -95,18 +99,22 @@ Do A to D in one sitting, publish, and connect GitHub before you go back to the 
 | Lovable rewrote copy you did not ask it to | Restore `src/content/site.ts` or `slides.ts` from version history, or have Claude Code restore it from git |
 | Lovable says GitHub is "N commits ahead" | Push one more commit (an empty one is fine) to the synced branch |
 | Lovable says the branches "have diverged" | Stop editing on one side; the next sync from GitHub replaces Lovable's version; the project owner can restore Lovable's backup |
+| The page says nothing about the agent comparison | `report.json` has `"agent": null`: run `caap baseline agent` and rebuild the report (CHECKLIST section B, step 1) |
 
-## Decisions for you
+## Settled with the owner (2 Dec 2026)
 
-1. **The Ask line on slide 7** ("short conversations with automation integrators to test this hypothesis") is my suggestion; the plan has no explicit ask. Edit or delete it in `slides.ts` (`body.ask`).
-2. **Disclosing Lovable.** The copy says the page and slides were generated with Lovable and form answer D2 repeats it. I recommend keeping it: the form asks you to disclose closed models and their use, and I cannot see which models Lovable calls.
-3. **Voice.** Notes and form answers say "I" (solo build). Change to "we" if you enter as a team.
-4. **Which link is the live product link.** This pack gives you a `*.lovable.app` site. The plan also has a static site on GitHub Pages (`caap site build`). Pick one for the form and use the same address on slide 7 and in the Q&A.
-5. **Playground button.** Set `LINKS.playground` in `src/content/facts.ts` to the public sim-playground address if that Hugging Face Space is live; empty hides the button.
-6. **Repository visibility.** The Lovable repository is private by default. Make it public only if you want judges to read the generated site code.
+- Speaker notes and form answers say "I" (solo build).
+- The Lovable disclosure stays in the copy (credits, models section, slide 4) and in form answer D2: the page and the slides were generated with Lovable, and I cannot see which models Lovable calls.
+- The Lovable site is the live product link.
+- A private Lovable repository is fine.
+
+## Optional: the Ask line on slide 7
+
+Slide 7 ends with "Ask: short conversations with automation integrators to test this hypothesis." It is my suggestion, not from the plan, and it is optional. To remove it, delete the `ask:` line in `src/content/slides.ts` (it has a comment above it) or have Claude Code do it; nothing else refers to it, and the speaker notes do not mention it.
 
 ## What I could not verify
 
-- How Lovable behaves with these exact prompts (I cannot operate Lovable). The prompts were written against Lovable's documented stack (React, Vite, TypeScript, Tailwind, shadcn/ui), and the code files in them were compiled with TypeScript in strict mode and unit-tested against the fixture.
+- How Lovable behaves with these exact prompts (I cannot operate Lovable). The prompts were written against Lovable's documented stack (React, Vite, TypeScript, Tailwind, shadcn/ui), and the code files in them were compiled with TypeScript in strict mode and unit-tested against the fixture, including the cases with no `agent`, no `bench`, only a no-model row, and only open-weights rows.
 - Whether `*.lovable.app` serves deep links such as `/slides` on a fresh load (it should for a single-page app; the incognito test and fix-it F1 cover it).
 - The IFR PDF text (see the facts table in COPY.md); the other two external facts were read at their sources.
+- A real `report.json` with real agent rows: the agent limits on the page (`agent.rows[0].notes.max_turns` and `wall_cap_s`) are read from `caap/agent_loop.py`, which writes them into every agent episode, but I have not seen a real report yet.

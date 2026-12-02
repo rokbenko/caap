@@ -6,17 +6,17 @@ How to read this file:
 
 - Each paste-block sits inside a four-backtick fence. Copy everything inside the fence (the GitHub copy button does this) and paste it into the Lovable chat as one message.
 - Each block is self-contained: it says what to build, what not to build, and when it is done. Lovable is told not to ask questions, so the pack works unattended.
-- Word counts: the instruction text of every block is about 900 words or fewer. Blocks A, B and C also carry **files** that Lovable must create verbatim (the data contract, the fixture, the binding helper and the page and slide copy). Those files are code and data, not instructions, and they are counted separately in the table below. The code files were compiled with TypeScript in strict mode and unit-tested against the fixture before they went into this pack.
+- Word counts: the instruction text of each block is about 400 to 970 words (exact counts in the table below). Blocks A, B and C also carry **files** that Lovable must create verbatim (the data contract, the fixture, the binding helper and the page and slide copy). Those files are code and data, not instructions, and they are counted separately in the table below. The code files were compiled with TypeScript in strict mode and unit-tested against the fixture before they went into this pack.
 - If Lovable refuses a block as too long, each long block has a line `----- SPLIT -----`. Send everything above it first, then send everything below it as a second message that starts with "Continue the same step. Create exactly these files:".
 - Lovable's labels change over time. The labels used in README.md were taken from Lovable's public documentation on 2 Dec 2026.
 
 | Block | Instruction words | File words (code and data) | Characters in the whole block |
 |---|---|---|---|
-| A | 828 | 2,178 | 24,442 |
-| Instructions | 358 | none | 2,416 |
-| B | 936 | 1,774 | 19,759 |
-| C | 764 | 1,219 | 14,697 |
-| D | 429 | none | 2,822 |
+| A | 846 | 2,343 | 25,494 |
+| Instructions | 377 | none | 2,532 |
+| B | 965 | 1,924 | 21,196 |
+| C | 830 | 1,323 | 15,890 |
+| D | 480 | none | 3,169 |
 
 ---
 
@@ -44,7 +44,7 @@ DATA LAYER (create exactly the files in the FILES section)
 - loadReport() in src/lib/report.ts fetches with cache "no-store" and a ?t=timestamp parameter. A non-OK status, a text/html content type (dev servers answer a missing file with index.html) or invalid JSON counts as "missing". The query parameter ?data=<name> loads /data/report.<name>.json instead (QA only).
 - ReportProvider (React context at the app root) loads once and exposes useReport() returning { status: "loading" | "ready" | "error", report, error, reload }. Loading shows calm skeleton lines. Error shows a panel "Report data could not be loaded" with the URL tried and a Retry button. Never render numbers while loading or on error.
 - A section renders only when its helper in src/lib/availability.ts is true; otherwise it disappears completely: no heading, no zeros, no empty box.
-- <Bound t="template" /> renders bind(t, report) inside a span, or nothing when bind returns null. useBind() returns (t) => string | null.
+- <Bound t={line} /> renders bindLine(line, report) inside a span, or nothing when it returns null; a Line is a template string or { t, when } (skipped unless the path `when` holds something). useBind() returns (line) => string | null.
 - Banner: when report.illustrative is true, every route (except /slides) shows a sticky full-width amber bar that cannot be dismissed, reading exactly: ILLUSTRATIVE DATA: layout preview, not results
 - Footer on every route except /slides: the line "Data generated {generated_at}, schema {schema}." built with bind(), then the notes[] lines in muted text.
 - index.html: <title>CaaP: Code as a Policy</title>, lang="en", an inline SVG favicon in the accent colour. Do not remove tags marked DO NOT REMOVE.
@@ -293,7 +293,6 @@ export const LINKS = {
   repo: "https://github.com/rokbenko/caap",
   pokeWiggle: "https://pokeandwiggle.com/blog/agentic-robotics",
   amp1Paper: "https://arxiv.org/abs/2611.09892",
-  playground: "", // paste the public sim-playground URL to show a "Try the sim playground" button; empty hides it
 } as const;
 ```
 
@@ -382,6 +381,25 @@ export function bind(template: string, report: ReportData): string | null {
     return text;
   });
   return missing ? null : out;
+}
+
+/** A copy line: a template, or { t, when } which is skipped unless the path `when` holds something worth showing. */
+export type Line = string | { t: string; when: string };
+
+/** True when the path holds something to show: a number above 0, a non-empty string, array or object, or true. */
+export function has(report: ReportData, path: string): boolean {
+  const v = lookup({ ...report, fact: FACTS }, path);
+  if (typeof v === "number") return v > 0;
+  if (typeof v === "string") return v !== "";
+  if (Array.isArray(v)) return v.length > 0;
+  if (v !== null && typeof v === "object") return Object.keys(v).length > 0;
+  return v === true;
+}
+
+/** bind() for a Line: null when a token is missing or when `when` is not present. */
+export function bindLine(line: Line, report: ReportData): string | null {
+  if (typeof line === "string") return bind(line, report);
+  return has(report, line.when) ? bind(line.t, report) : null;
 }
 ```
 
@@ -506,7 +524,8 @@ export const hasPolicy = (r: ReportData) => r.policy.sim_total > 0;
 export const hasSynthesis = (r: ReportData) => r.synthesis.versions.length > 0;
 export const hasAgent = (r: ReportData) => r.agent !== null && r.agent.episodes > 0;
 export const hasCompare = (r: ReportData) => r.compare !== null;
-export const hasBench = (r: ReportData) => r.bench !== null && r.bench.rows.length > 0;
+export const hasBench = (r: ReportData) => r.bench !== null && r.bench.rows.length > 0; // table B: coders compared
+export const hasSeed = (r: ReportData) => r.bench !== null && r.bench.seed_policy !== null; // the no-model row
 ```
 ````
 
@@ -523,11 +542,11 @@ You maintain CaaP, a static React site (Vite, TypeScript, Tailwind, shadcn/ui, R
 
 Non-negotiable rules:
 1. Frontend only. No backend, Supabase, auth, login, database, analytics, tracking, cookie banner or external API. No CDN scripts or web-font links; fonts are bundled. Dark theme only, one accent colour #76B900.
-2. Never hard-code a result number. Every number comes from /data/report.json (fetched at runtime with the cache disabled) through bind() and fmt() in src/lib/bind.ts. External facts (IFR, Shah, AMP1) live only in src/content/facts.ts. Differences and ratios are computed in code from report fields. Digits inside proper names (SO-101, Nemotron 3.5, RoboLab-120, AMP1), dates, units (per 1M tokens, per 1,000 episodes) and CSS are fine.
+2. Never hard-code a result number. Every number comes from /data/report.json (fetched at runtime with the cache disabled) through bind(), bindLine() and fmt() in src/lib/bind.ts. External facts (IFR, Shah, AMP1) live only in src/content/facts.ts. Differences and ratios are computed in code from report fields. Digits inside proper names (SO-101, Nemotron 3.5, RoboLab-120, AMP1), dates, units (per 1M tokens, per 1,000 episodes) and CSS are fine.
 3. If a section's data is null, empty or missing, hide the whole section, heading included. Never show 0, "undefined", "NaN" or an empty box for missing data; table cells show "n/a".
 4. Copy lives in src/content/site.ts and src/content/slides.ts. Change copy only there and only when asked.
 5. When report.illustrative is true, every route shows the banner "ILLUSTRATIVE DATA: layout preview, not results".
-6. Honesty. The customer (automation integrators serving small and medium manufacturers) and any willingness to pay are always labelled "Hypothesis, not validated". Closed models (Claude, GPT) are benchmark baselines only. Apple's AMP1 and Poke & Wiggle are credited as inspiration; no Apple code is included. RoboLab-120 appears only as a roadmap line. No stock photos, fake logos, testimonials, customer names or invented numbers. If the data shows a baseline winning a row, show it.
+6. Honesty. The customer (automation integrators serving small and medium manufacturers) and any willingness to pay are always labelled "Hypothesis, not validated". Closed models (Claude, GPT) are benchmark baselines only, and only mentioned when the data holds one. Never mention a coder comparison the data does not contain. Apple's AMP1 and Poke & Wiggle are credited as inspiration; no Apple code is included. RoboLab-120 appears only as a roadmap line. No stock photos, fake logos, testimonials, customer names or invented numbers. If the data shows a baseline winning a row, show it.
 7. Videos are plain <video muted controls playsInline preload="metadata" poster> elements loading /media/policy_run.mp4 and /media/agent_clip.mp4 with posters /media/<name>.jpg. Show a neat placeholder when a file is missing. Never autoplay.
 8. The site must work in a private window: no required localStorage, sessionStorage or cookies.
 9. Do not ask clarifying questions. Follow the prompt, make the smallest change that satisfies it, and list assumptions at the end of your reply. Do not add features, pages or dependencies that were not requested. Do not remove tags in index.html marked DO NOT REMOVE.
@@ -538,36 +557,37 @@ Non-negotiable rules:
 ## Block B: product page `/`, replay viewer `/run`, results `/results`
 
 ````text
-Continue the CaaP site. Step A exists (data layer with bind(), fmt(), lookup() and useReport(), design system, banner, FACTS and LINKS). This step builds the content pages /, /run and /results. Do not touch the data layer or the design tokens. Do not ask questions; list your assumptions at the end.
+Continue the CaaP site. Step A exists (data layer with bind(), bindLine(), has(), fmt(), lookup() and useReport(), design system, banner, FACTS and LINKS). This step builds the content pages /, /run and /results. Do not touch the data layer or the design tokens. Do not ask questions; list your assumptions at the end.
 
 RULES
-1. All copy comes from src/content/site.ts (FILES section) and is rendered through bind(). A string that returns null is not rendered; a section whose availability helper is false hides completely, heading included. Never type a number into JSX. Differences and ratios may be computed from report fields; external facts come only from FACTS.
-2. Honesty. Show the chip "Hypothesis, not validated" wherever hyp is true, the badge SITE.models.badges.closed on every model with open_weights false, and an amber chip "PROJECTION, NOT MEASURED" on every compare.projection row. Never claim an advantage the data does not show: if compare.speedup is below 1 use labelBelowOne and a neutral colour. In tables mark the better value of each comparable row (accent colour, bold, a small "better" tag) whichever column wins.
-3. Charts are plain SVG or CSS: horizontal bars on one baseline, name left, value printed at the bar end, 12px thick, 4px rounded ends, solid hairline grid; policy and open models in accent #76B900, the rest neutral grey; never colour alone; no pies, donuts or dual axes. Each chart sits beside its table.
+1. All copy comes from src/content/site.ts (FILES section) and is rendered through bindLine(). A string that returns null is not rendered; a section whose availability helper is false hides completely, heading included. Never type a number into JSX. Differences and ratios may be computed from report fields; external facts come only from FACTS.
+2. Honesty. Show the chip "Hypothesis, not validated" wherever hyp is true, the badge SITE.models.badges.closed on every model with open_weights false, and an amber chip "PROJECTION, NOT MEASURED" on every compare.projection row. Never claim an advantage the data does not show: if compare.speedup is below 1 use labelBelowOne and a neutral colour. In tables mark the better value of each comparable row (accent colour, bold, a small "better" tag) whichever column wins. Never mention a comparison or a closed model the data does not hold.
+3. Charts are plain SVG or CSS: horizontal bars on one baseline, name left, value at the bar end, 12px thick, 4px rounded ends; policy and open models in accent #76B900, the rest neutral grey; never colour alone; no pies or dual axes. Each chart sits beside its table.
 
 PAGE /  (sections in this order, each a <Section>)
-1 Hero (SITE.hero), left-aligned with generous padding: eyebrow, h1, lead lines (at most 65 characters wide), a primary button to /run, a secondary to /results, and only when LINKS.playground is not empty a third that opens it in a new tab; then the "powered" line.
+1 Hero (SITE.hero), left-aligned with generous padding: eyebrow, h1, lead lines (at most 65 characters wide), a primary button to /run, a secondary to /results, then the "powered" line.
 2 Proof (SITE.proof): label, source line, four Stat tiles in a row (stacked on phones), values 64px or larger, details in muted text. Needs hasPolicy; the first tile also needs hasCompare.
 3 Problem (SITE.problem): the points as labelled rows (chip where hyp is true) and three fact tiles from FACTS (value in accent mono at 56px or more, label, source as an external link).
 4 How it works (SITE.how): the task line, then five numbered steps in a row (a column on phones).
 5 Watch it run (SITE.watch): two VideoPlayers side by side (agent_clip left, policy_run right) with titles and captions; if one clip is missing the other takes the full width.
-6 Models (SITE.models): intro lines; a card per models[] entry: id in mono, provider, open or closed badge, role words explained by roleGlossary (the raw word if unknown), the price line from price_in, price_out and priceSuffix via fmt() (hidden when null); then the usage line.
+6 Models (SITE.models): intro lines, then a card per models[] entry: id in mono, provider, open or closed badge, role words explained by roleGlossary, the price line from price_in, price_out and priceSuffix via fmt() (hidden when null); then closedNote and the usage line.
 7 Responsible (SITE.responsible): six cards.
 8 Company (SITE.company): the lines with their chips, the "Next" roadmap, the credits, then SITE.footer.built.
 
 PAGE /run  (needs hasSynthesis, else a calm "No run recorded yet" panel)
 Title, intro, chips (SITE.run.chips), a Sparkline of median_time_s per version with floor_s as a thin labelled reference line. Then <IterationCards />, one Card per synthesis.versions[]: "v{version}", a phase chip with its gloss from SITE.run.phases, a SimBar of sim_success out of sim_total (segments up to 20, else continuous), median_time_s, refusals as chips via fmt(value, "refusals"), a "Refusal repaired" tag when a refusal key of the previous version is absent here, the changes list, real_success/real_total when real_total is not null, usd, and "Not accepted" when accepted is false. Prop compact renders one line per version (v, bar, time, refusal chip). Export useReplay(count) returning { index, playing, play, pause, next, reset }. Buttons Play replay, Pause, Next version, Show all: Play reveals the cards one by one every 1.2 s with the current card in an accent border; initially all cards show; no animation under prefers-reduced-motion. Below: the ladder and files lines in mono.
 
-PAGE /results
-Table A (needs hasAgent; SITE.results.a): a DataTable with the three headers; render each cell from its array (each entry its own line, null entries skipped, an empty cell shows "n/a"); where a row has a compare pair of paths and a better direction, read the two paths with lookup() and mark the better value. Above it a Stat with speedLabel and compare.speedup (needs hasCompare). Beside it SpeedBars: agent median_wall_s against policy median_time_s, floor_s marked when present. Below: compare.projection rows (chip, label, usd_per_episode per episode) and a collapsed <details> with agent.rows as a table (the SITE.results.raw.columns that exist).
-Table B (needs hasBench; SITE.results.b): one column per SITE.results.b.columns; Model shows the id from models[] by key (else the key), Weights an Open or Closed badge, Passed passed/runs; null cells show "n/a". Then the no-model row from bench.seed_policy (label noModel; success/total, cycle_s). Beside it a bar chart of usd_per_policy per model. Under it every key and value of bench.protocol as small mono chips.
-Export CompareTableA, BenchTableB, SpeedBars, IterationCards, FactTiles (prop ids) and ModelCards, each with a compact prop (fewer columns, larger type), for the slides.
+PAGE /results  (each block hides alone)
+Table A (needs hasAgent; SITE.results.a): sub and protocol lines, then a DataTable with the three headers; each cell is its array (one line per entry, null entries skipped, an empty cell "n/a"); where a row has a compare pair of paths and a better direction, read both with lookup() and mark the better value. Above it a Stat with speedLabel and compare.speedup (needs hasCompare). Beside it SpeedBars: agent median_wall_s against policy median_time_s, floor_s marked when present. Below: compare.projection rows (chip, label, usd_per_episode per episode) and a collapsed <details> with agent.rows as a table (the SITE.results.raw.columns that exist).
+No-model card (needs hasSeed, shown only when there is no table B): SITE.results.seedCard, under table A.
+Table B (needs hasBench; SITE.results.b): title, sub, closedNote, then one column per SITE.results.b.columns; Model shows the id from models[] by key (else the key), Weights an Open or Closed badge, Passed passed/runs; null cells show "n/a". When hasSeed the last row is the no-model row from bench.seed_policy (label noModel; success/total, cycle_s). Beside it a bar chart of usd_per_policy per model. Under it every key and value of bench.protocol as small mono chips.
+Export CompareTableA, BenchTableB, SpeedBars, IterationCards, FactTiles (prop ids), ModelCards and SeedCard, each with a compact prop (fewer columns, larger type), for the slides.
 
-VIDEOPLAYER: props name, title, captions, onMissing: <video controls muted playsInline preload="metadata" poster="/media/{name}.jpg"> with <source src="/media/{name}.mp4" type="video/mp4">. On an error event of the video or source show a 16:9 placeholder (SITE.watch.missing and the path in mono) and call onMissing.
+VIDEOPLAYER: props name, title, captions, onMissing: <video controls muted playsInline preload="metadata" poster="/media/{name}.jpg"> with <source src="/media/{name}.mp4" type="video/mp4">. On an error of the video or source show a 16:9 placeholder (SITE.watch.missing, path in mono) and call onMissing.
 
-DO NOT BUILD: a playground, login, pricing numbers, testimonials, logos, a chart library, or any number not from report.json or FACTS.
+DO NOT BUILD: login, pricing numbers, testimonials, logos, a chart library, or any number not from report.json or FACTS.
 
-DONE WHEN: with the fixture, / leads with the problem and shows four proof tiles, three sourced facts, five steps, video placeholders, three model cards (two open, one closed) and six guardrail cards; /run shows five cards and Play works; /results shows both tables and the bars; with ?data=nulls the agent, comparison and benchmark parts vanish without zeros.
+DONE WHEN: with the fixture, / leads with the problem and shows proof tiles, sourced facts, steps, video placeholders, model cards (two open, one closed) and guardrail cards; /run shows five cards and Play works; /results shows tables A and B, the no-model row and the bars; ?data=nulls removes the agent, comparison and coder-comparison parts with no zeros and no word about closed models; ?data=seedonly keeps only the no-model card.
 
 ----- SPLIT -----
 
@@ -578,7 +598,9 @@ FILE src/content/site.ts
 // src/content/site.ts
 // All copy for /, /run and /results. Every string is a template: {path|filter} tokens are filled from
 // report.json by bind(); a string with a missing value is NOT rendered (never shown with a zero).
-// Change copy here, not in components.
+// A { t, when } line is also skipped unless the path in `when` holds something. Change copy here, not in components.
+import type { Line } from "@/lib/bind";
+
 export const SITE = {
   meta: {
     title: "CaaP: Code as a Policy",
@@ -600,7 +622,6 @@ export const SITE = {
     ],
     primary: "Replay the run",
     secondary: "See the numbers",
-    playground: "Try the sim playground",
     powered: "Powered by NVIDIA Nemotron on Nebius Token Factory.",
   },
   proof: {
@@ -663,17 +684,18 @@ export const SITE = {
     },
     agent: {
       title: "Live LLM agent (same model)",
-      captions: ["The same model steering the arm turn by turn.", "{agent.median_wall_s|s} per successful episode (median), {agent.median_llm_s|s} of it waiting for the LLM."],
+      captions: ["The same model steering the arm turn by turn, with a camera image every turn.", "{agent.median_wall_s|s} per successful episode (median), {agent.median_llm_s|s} of it waiting for the LLM."],
     },
   },
   models: {
     label: "Models",
     title: "Open weights on Nebius Token Factory",
     intro: [
-      "Nemotron 3.5 Super VL reads images and writes code, so one open model is the coder, the vision judge and the controller of the live-agent baseline. Nemotron 3.5 Lightning is the fast, text-only role.",
-      "Closed models appear only as benchmark baselines in the results, marked as such. They are never part of the product path.",
+      { t: "Nemotron 3.5 Super VL reads images and writes code, so one open model is the coder, the vision judge and the controller of the live-agent baseline.", when: "models[key=nemotron_super_vl_nebius].key" },
+      { t: "Nemotron 3.5 Lightning is the fast, text-only role.", when: "models[key=nemotron_lightning_nebius].key" },
       "Disclosure: Claude Code was the developer tool that wrote the repository. This page and the slides were generated with Lovable, an AI app builder.",
-    ],
+    ] as Line[],
+    closedNote: { t: "Closed models are benchmark baselines only: they appear in the coder comparison and never in the product path.", when: "models[open_weights=false].key" } as Line,
     usage: "Token Factory use for the whole synthesis: {synthesis.llm_calls|pos} calls, {synthesis.tokens_in|k} tokens in, {synthesis.tokens_out|k} out, {synthesis.usd|usd}.",
     priceSuffix: "per 1M tokens",
     badges: { open: "Open weights", closed: "Closed: benchmark baseline only" },
@@ -682,7 +704,8 @@ export const SITE = {
       judge: "reads before and after camera images and returns a verdict",
       agent: "steers the arm live in the baseline",
       fast: "fast, low-cost, text-only role",
-      "bench baseline": "closed baseline in the open-vs-closed benchmark only",
+      bench: "open coder in the coder comparison",
+      "bench baseline": "closed baseline in the coder comparison only",
     } as Record<string, string>,
   },
   responsible: {
@@ -718,7 +741,7 @@ export const SITE = {
     items: [
       "Design ideas from Apple's AMP1 (On Agentic Manipulation Policies, arXiv 2611.09892): timed min-jerk waypoints with refusals, images to the coder, a recovery skill, a notes file, reasoning effort as a dial. No Apple code is included.",
       "Poke & Wiggle's agentic robotics skills harness, Code as Policies and CaP-X for the code-as-policy framing.",
-      "LeRobot (Apache-2.0) drives the SO-101. MuJoCo Menagerie robotstudio_so101 (Apache-2.0) is the simulated arm.",
+      "LeRobot (Apache-2.0) drives the SO-101. The author's own quackd LeRobot adapter (rest pose and torque handling) is a dependency that predates the hackathon. MuJoCo Menagerie robotstudio_so101 (Apache-2.0) is the simulated arm.",
       "Built with Claude Code as the developer tool. This page and the slides were generated with Lovable.",
     ],
     source: "Source code: github.com/rokbenko/caap (Apache-2.0).",
@@ -758,7 +781,11 @@ export const SITE = {
     intro: ["Every number on this page is read from report.json.", "If a baseline beats the policy on a row, the table shows it."],
     a: {
       title: "A. Live LLM agent vs frozen policy",
-      sub: "Same model, same Skills API, same safety layer. The agent steers the arm turn by turn; the policy is fixed code.",
+      sub: "Same model, same Skills API, same safety layer and speed scale. The agent sees a camera image every turn; the policy is fixed code.",
+      protocol: [
+        "The agent gets up to {agent.rows[0].notes.max_turns|pos} turns or {agent.rows[0].notes.wall_cap_s|pos} s per episode.",
+        "The environment ends the episode when the cube is in the bowl, never the model.",
+      ],
       headers: ["", "Live LLM agent", "Frozen CaaP policy"],
       rows: [
         { label: "Successes", agent: ["{agent.successes}/{agent.episodes|pos} on {agent.backend}"], policy: ["sim {policy.sim_success}/{policy.sim_total|pos}", "real {policy.real_success}/{policy.real_total|pos}"] },
@@ -774,21 +801,29 @@ export const SITE = {
       speedLabel: "Speed multiple (agent time divided by policy time)",
     },
     projection: { chip: "PROJECTION, NOT MEASURED", perEpisode: "per episode" },
+    seedCard: {
+      title: "No-model baseline",
+      lines: [
+        "Scripted seed policy: {bench.seed_policy.success}/{bench.seed_policy.total|pos} in simulation at {bench.seed_policy.cycle_s|s}.",
+        "Final policy: {policy.sim_success}/{policy.sim_total|pos} at {policy.median_time_s|s}.",
+      ],
+    },
     b: {
-      title: "B. Open vs closed coder, simulation only",
-      sub: "Same seed policy, same seeds, same frozen prompt. Closed models are baselines only.",
+      title: "B. Coders compared on the same loop",
+      sub: "One run per coder: same task, same seeds, same flags. Each figure is the median over that row's runs; Passed shows how many runs there were. The protocol is listed under the table.",
+      closedNote: { t: "Closed models are benchmark baselines only.", when: "bench.rows[open_weights=false].model_key" } as Line,
       noModel: "No model: scripted seed policy",
       protocolTitle: "Protocol",
       columns: [
         { key: "model_key", label: "Model" },
         { key: "open_weights", label: "Weights" },
         { key: "passed", label: "Passed" }, // shown as passed/runs
-        { key: "median_iters", label: "Median iterations" },
-        { key: "median_minutes", label: "Median minutes" },
+        { key: "median_iters", label: "Iterations" },
+        { key: "median_minutes", label: "Minutes" },
         { key: "usd_per_policy", label: "USD per working policy" },
-        { key: "median_latency_s", label: "Median latency per call (s)" },
-        { key: "final_sim_success_median", label: "Final sim success (median)" },
-        { key: "final_cycle_s_median", label: "Final cycle time (median, s)" },
+        { key: "median_latency_s", label: "Latency per call (s)" },
+        { key: "final_sim_success_median", label: "Final sim success" },
+        { key: "final_cycle_s_median", label: "Final cycle time (s)" },
         { key: "reasoning", label: "Reasoning" },
         { key: "notes", label: "Notes" },
       ],
@@ -799,16 +834,16 @@ export const SITE = {
 ```
 ````
 
-**Check after build (B).** Open `/`: the first thing you read is the problem ("The robot is the cheap part."), then four number tiles (12.1x, 7.9 s, 0, 10/10 from the fixture), then the problem section with three cited tiles. Open `/run`: five version cards, a Play button that reveals them one by one. Open `/results`: Table A with the better value of each row marked, Table B with three rows (two open, one closed) plus the no-model row. Open `/?data=nulls`: the live agent, comparison and benchmark parts disappear and no zeros appear. The video areas show a neat "Recorded clip not available yet." placeholder (the videos arrive at 14:10).
+**Check after build (B).** Open `/`: the first thing you read is the problem ("The robot is the cheap part."), then four number tiles (12.1x, 7.9 s, 0, 10/10 from the fixture), then the problem section with three cited tiles. Open `/run`: five version cards, a Play button that reveals them one by one. Open `/results`: Table A with the better value of each row marked, Table B with three rows (two open, one closed) plus the no-model row. Open `/?data=nulls`: the live agent, comparison and coder-comparison parts disappear, no zeros appear and nothing mentions closed models. The video areas show a neat "Recorded clip not available yet." placeholder (the videos arrive at 14:10).
 
 ---
 
 ## Block C: the 7-slide deck at `/slides`
 
 ````text
-Continue the CaaP site. Steps A and B exist: data layer, design system, pages, and the components CompareTableA, BenchTableB, SpeedBars, IterationCards (with useReplay and the compact prop), FactTiles, ModelCards, VideoPlayer, Stat, Card, Chip, plus SITE and FACTS. This step builds /slides: the 7-slide, 5-minute pitch deck. Do not ask questions; list your assumptions at the end.
+Continue the CaaP site. Steps A and B exist: data layer, design system, pages, and the components CompareTableA, BenchTableB, SeedCard, SpeedBars, IterationCards (with useReplay and the compact prop), FactTiles, ModelCards, VideoPlayer, Stat, Card, Chip, plus SITE and FACTS. This step builds /slides: the 7-slide, 5-minute pitch deck. Do not ask questions; list your assumptions at the end.
 
-CONTENT: src/content/slides.ts (FILES section). Render every string through bind(); null strings are not rendered. Each slide shows its chip (a small "Criterion" label plus slide.chip) so judges see which of the six criteria it covers.
+CONTENT: src/content/slides.ts (FILES section). Render every string through bindLine(); null strings are not rendered. Each slide shows its chip (a small "Criterion" label plus slide.chip) so judges see which of the six criteria it covers.
 
 STAGE
 - A fixed 1920x1080 canvas scaled with a CSS transform to fit the window, centred, letterboxed with --bg, so it looks identical at 1920x1080, 1366x768 and 16:10. Size everything inside in canvas pixels: title 80px, body 40px, nothing below 28px, big numbers 120-200px in mono. No nav or footer; the page does not scroll. Keep the bottom-right 220x72px corner empty (a platform badge may appear there).
@@ -817,7 +852,7 @@ STAGE
 KEYS (handle on window in the capture phase and call preventDefault; ignore when Ctrl, Alt or Meta is held and inside inputs)
 ArrowRight, PageDown, Space: next. ArrowLeft, PageUp, Backspace: previous. Home, End. Digits 1-7 jump. F toggles fullscreen. N toggles notes. T shows or hides the timer. R resets the timer. V plays or pauses the videos of the current slide. P plays or stops the replay on the demo slide. ? or H toggles a help overlay listing these keys plus links to the PDF backup (/media/caap-slides.pdf) and the replay (/run, new tab). Esc closes overlays. Clicking the right or left 15% of the stage navigates (but not when the click lands on a video, button or link); swipe works on touch.
 URL: ?s=n holds the slide number (read on load, updated with history.replaceState so there are no history entries). ?notes=1 opens with notes shown. ?print=1 is print mode.
-NOTES (N): the stage scales to the top 60% of the window and a panel below shows the slide's time window and budget, each note sentence bound with bind() (null ones skipped) as 22px paragraphs, and the next slide's title.
+NOTES (N): the stage scales to the top 60% of the window and a panel below shows the slide's time window and budget, each note sentence rendered with bindLine() (null ones skipped) as 22px paragraphs, and the next slide's title.
 TIMER (T): a small pill at the top-right of the window (outside the stage), mm:ss counting down from 5:00. It starts the first time it is shown and keeps running while hidden; R resets it; amber under 1:00; coral with a "+" prefix after zero.
 PRINT (@media print and ?print=1): all slides stacked, each exactly 1920x1080, @page { size: 1920px 1080px; margin: 0 }, break-after: page, print-color-adjust: exact, no chrome, no notes, each video replaced by its poster image (/media/{name}.jpg).
 PHONES (under 768px wide): a vertical list, each slide as a scaled card followed by its notes.
@@ -827,14 +862,14 @@ LAYOUTS (fields are body.* in slides.ts)
 1 problem: FactTiles for body.facts in a row (value 120px accent mono, label 32px, source 28px muted), then body.statement at 48px and body.measured at 36px.
 2 solution: left a mono prompt box showing taskLabel and task; an arrow; right the numbered flow list, then result, file (mono chip) and runtime; bottom persona with the personaChip.
 3 demo: two VideoPlayers side by side, 880px wide (agent_clip left, policy_run right, titles agentTitle and policyTitle); if the agent clip is missing the policy video is centred and larger. Under them <IterationCards compact /> as a strip driven by useReplay (P key), then body.ladder, and a "replayLink" button to /run in a new tab.
-4 models: left <ModelCards compact />; right the body.flow as a vertical chain of boxes; bottom body.usage and body.closed.
-5 advantage: left body.aTitle, a Stat of compare.speedup, SpeedBars and the body.a lines; right body.bTitle and <BenchTableB compact /> plus body.seed; bottom body.guard. If both sides lack data show "Results are not available yet."
+4 models: left <ModelCards compact />; right the body.flow as a vertical chain of boxes; bottom body.usage, body.closed (only when present) and body.tools.
+5 advantage: left (needs hasAgent) body.aTitle, a Stat of compare.speedup, SpeedBars and the body.a lines; right: with table B (hasBench) body.bTitle and <BenchTableB compact />, whose last row is the no-model row; with only a no-model row (hasSeed) a <SeedCard compact /> showing body.seedTitle, body.seed and body.seedVsFinal; otherwise nothing and the left side takes the full width. Bottom body.guard. If neither side has data show "Results are not available yet."
 6 responsible: the six SITE.responsible.items as a 3x2 grid of cards numbered 01-06.
-7 company: three columns from body.groups (title, optional chip, lines); under them body.ask; a footer row with https://github.com/rokbenko/caap and window.location.origin in mono.
+7 company: three columns from body.groups (title, optional chip, lines); under them body.ask when it is a non-empty string (it is optional); a footer row with https://github.com/rokbenko/caap and window.location.origin in mono.
 
 DO NOT BUILD: a slide library (reveal.js and similar), iframes, auto-advance, autoplay, external fonts or scripts, animations beyond the fade.
 
-DONE WHEN: with the fixture, /slides shows slide 1 of 7 filling the window at 1366x768 and 1920x1080; arrows, F, N, T, R, V, P and ? work; every slide shows its criterion chip; /slides?s=4 opens slide 4; /slides?print=1 previews exactly 7 pages.
+DONE WHEN: with the fixture, /slides shows slide 1 of 7 filling the window at 1366x768 and 1920x1080; arrows, F, N, T, R, V, P and ? work; every slide shows its criterion chip; /slides?s=4 opens slide 4; /slides?print=1 previews exactly 7 pages; with ?data=nulls slide 5 shows only table A and says nothing about coders or closed models.
 
 ----- SPLIT -----
 
@@ -843,8 +878,11 @@ FILES. Create exactly this file.
 FILE src/content/slides.ts
 ```ts
 // src/content/slides.ts
-// The 7-slide pitch (5:00 including the demo). Every string is a template filled from report.json by bind();
-// a string with a missing value is NOT rendered. Notes are first person; [brackets] are stage directions.
+// The 7-slide pitch (5:00 including the demo). Every string is a template filled from report.json by bindLine();
+// a string with a missing value is NOT rendered, and a { t, when } line is skipped unless `when` holds something.
+// Notes are first person; [brackets] are stage directions.
+import type { Line } from "@/lib/bind";
+
 export const CRITERIA = [
   "Product and user value",
   "Problem and company potential",
@@ -860,8 +898,8 @@ export interface Slide {
   time: string; // window in the 5:00 pitch
   seconds: number; // time budget
   title: string;
-  body: Record<string, unknown>; // slide-specific named fields, see the layout list
-  notes: string[]; // one sentence per entry
+  body: Record<string, unknown>; // slide-specific named fields (strings, Lines, arrays), see the layout list
+  notes: Line[]; // one sentence per entry
 }
 
 export const SLIDES: Slide[] = [
@@ -881,7 +919,7 @@ export const SLIDES: Slide[] = [
       "Integration generally costs {fact.shah.value} the robot, says MIT's Julie Shah; a second-hand figure, no study named.",
       "{fact.ifr.value} industrial robots were installed in 2025, so this work repeats at scale.",
       "The obvious fix is an LLM that steers the arm live, but then the arm waits: Apple's AMP1 spent {fact.amp1.reasoning} of its {fact.amp1.total} seconds per successful real-world episode reasoning.",
-      "I measured the same loop with Nemotron, {agent.backend} backend: {agent.median_wall_s} seconds per successful episode, {agent.median_llm_s} of them waiting for the model.",
+      "I measured that live loop with the same model, {agent.backend} backend: {agent.median_wall_s} seconds per successful episode, {agent.median_llm_s} of them waiting for the model.",
     ],
   },
   {
@@ -940,14 +978,16 @@ export const SLIDES: Slide[] = [
     body: {
       flow: ["Task sentence", "LLM on Token Factory", "Allow-list sandbox", "Simulation gate", "Safety layer", "Arm"],
       usage: "{synthesis.llm_calls|pos} LLM calls, {synthesis.tokens_in|k} tokens in, {synthesis.tokens_out|k} out, {synthesis.usd|usd} for the whole synthesis.",
-      closed: "Closed models: benchmark baselines only. Claude Code wrote the repository.",
+      closed: { t: "Closed models: benchmark baselines only.", when: "models[open_weights=false].key" } as Line,
+      tools: "Claude Code wrote the repository. Lovable generated this deck.",
     },
     notes: [
       "Everything in the product path runs on open weights on Nebius Token Factory.",
       "Nemotron 3.5 Super VL does the heavy work: it writes and revises the code, judges camera images, and steers the live agent, at {models[key=nemotron_super_vl_nebius].price_in|usd} in and {models[key=nemotron_super_vl_nebius].price_out|usd} out per million tokens.",
-      "Nemotron 3.5 Lightning is the fast, text-only role.",
-      "Why more than one? Different jobs, different price and speed.",
-      "Closed models are benchmark baselines only, and Claude Code wrote the repository.",
+      { t: "Nemotron 3.5 Lightning is the fast, text-only role.", when: "models[key=nemotron_lightning_nebius].key" },
+      { t: "Why more than one? Different jobs, different price and speed.", when: "models[1].key" },
+      { t: "Closed models are benchmark baselines only.", when: "models[open_weights=false].key" },
+      "Claude Code wrote the repository, and Lovable generated this deck.",
       "The whole synthesis used {synthesis.llm_calls} calls, {synthesis.tokens_in|k} tokens in, {synthesis.tokens_out|k} out, {synthesis.usd|usd}.",
     ],
   },
@@ -964,19 +1004,21 @@ export const SLIDES: Slide[] = [
         "Speed multiple: {compare.speedup|x}.",
         "LLM calls per episode: {agent.calls_per_episode} against {policy.llm_calls}.",
         "Break-even after {compare.breakeven_episodes_time|pos} episodes on time.",
-      ],
-      bTitle: "B. Open against closed coders, simulation only",
-      seed: "No-model row: scripted seed policy {bench.seed_policy.success}/{bench.seed_policy.total|pos} at {bench.seed_policy.cycle_s|s}.",
+      ] as Line[],
+      bTitle: { t: "B. Coders compared on the same loop", when: "bench.rows" } as Line,
+      seedTitle: "No model: the scripted seed policy",
+      seed: "Scripted seed policy: {bench.seed_policy.success}/{bench.seed_policy.total|pos} at {bench.seed_policy.cycle_s|s}.",
+      seedVsFinal: "Final policy: {policy.sim_success}/{policy.sim_total|pos} at {policy.median_time_s|s}.",
       guard: "If a baseline wins a row, the table shows it.",
     },
     notes: [
-      "Two comparisons, both measured.",
+      "Measured, not claimed.",
       "A: the same model steering the arm live, against its own frozen code. {agent.median_wall_s} seconds per successful episode against {policy.median_time_s}, a multiple of {compare.speedup|x}.",
       "{agent.calls_per_episode} model calls per episode against {policy.llm_calls}.",
       "Per thousand episodes that is {compare.cost_per_1000_agent|usd} for the agent against {compare.cost_per_1000_caap|usd} for the policy, synthesis only.",
       "The synthesis cost {synthesis.usd|usd} and {synthesis.minutes|min} once, and it breaks even after {compare.breakeven_episodes_time|pos} episodes on time.",
-      "B: open against closed coders on the same loop, in simulation. [Point at the table and read the row that matters: iterations, minutes, dollars per working policy.]",
-      "And the no-model row: the scripted seed policy scores {bench.seed_policy.success} of {bench.seed_policy.total} at {bench.seed_policy.cycle_s} seconds.",
+      { t: "B: the coders compared on the same loop. [Point at the table and read the row that matters: iterations, minutes, dollars per working policy.]", when: "bench.rows" },
+      "And the no-model row: the scripted seed policy scores {bench.seed_policy.success} of {bench.seed_policy.total} at {bench.seed_policy.cycle_s} seconds, against {policy.sim_success} of {policy.sim_total} for the final policy.",
       "If a baseline wins a row, the table shows it.",
     ],
   },
@@ -1026,6 +1068,7 @@ export const SLIDES: Slide[] = [
           ],
         },
       ],
+      // OPTIONAL: delete the next line (or set it to "") and the Ask disappears from slide 7.
       ask: "Ask: short conversations with automation integrators to test this hypothesis.",
     },
     notes: [
@@ -1049,7 +1092,7 @@ export const SLIDES: Slide[] = [
 ````text
 Polish and verify the CaaP site. Do NOT add features, change copy or redesign anything. Fix what fails with the smallest change and report. Do not ask questions.
 
-1. QA data. Create public/data/report.nulls.json (a copy of report.json with agent, compare and bench set to null) and public/data/report.empty.json containing exactly {"schema": 1, "illustrative": true}. Check ?data=nulls and ?data=empty on every route: no crash, no zero or "undefined" or "NaN" for missing data, sections hidden, the banner still shown. ?data=missing shows the error panel with Retry.
+1. QA data. Create public/data/report.nulls.json (a copy of report.json with agent, compare and bench set to null and every model with open_weights false removed from models), public/data/report.seedonly.json (a copy of report.json with bench.rows set to [] and the closed model removed from models, keeping bench.seed_policy) and public/data/report.empty.json containing exactly {"schema": 1, "illustrative": true}. Check ?data=nulls, ?data=seedonly and ?data=empty on every route: no crash, no zero or "undefined" or "NaN" for missing data, sections hidden, the banner still shown, no mention of a coder comparison or of closed models when there is no table B (seedonly keeps only the no-model card). ?data=missing shows the error panel with Retry.
 2. Numbers audit. Search every file in src/ except src/content/facts.ts for digits in JSX text, strings and template literals. Allowed: digits inside proper names (SO-101, Nemotron 3.5, RoboLab-120, AMP1, arXiv ids), dates, units ("per 1M tokens", "per 1,000 episodes"), CSS and Tailwind classes, array indexes in binding paths, the keyboard digits 1-7, and the 300-second timer. Everything else must come from bind() or fmt(). Replace any other number.
 3. Console. Open /, /run, /results and /slides, each also with ?data=nulls: zero errors and zero warnings (React keys, deprecated APIs, failed requests other than the optional /media files).
 4. Network. After load, only same-origin requests (plus /media files when present). No Google Fonts, CDN or analytics requests. Leave Lovable's own tags in index.html untouched and list any third-party request that remains.
