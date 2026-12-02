@@ -13,8 +13,9 @@ from caap.paths import runs_dir
 
 
 def policy_hash(src: str) -> str:
-    """sha256 of the policy text with CRLF and CR normalised to LF (git may change line endings)."""
-    text = src.replace("\r\n", "\n").replace("\r", "\n")
+    """sha256 of the policy text with CRLF and CR normalised to LF (git may change line endings)
+    and without a leading byte-order mark (an editor may add one; it is not part of the policy)."""
+    text = src.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 

@@ -21,6 +21,7 @@ from caap.config import Config, ConfigError, load_config
 from caap.events import (
     EventBus,
     JsonlWriter,
+    Notice,
     PhaseStarted,
     RealTrial,
     RunFinished,
@@ -30,6 +31,7 @@ from caap.exitcodes import Exit
 from caap.loop_types import OperatorQuit, RunResult
 from caap.orchestrator import LoopDeps, LoopOptions, parse_deadline, run_loop
 from caap.real_runner import RealTrialRunner, missing_poses
+from caap.records import append_jsonl
 from caap.types import SafetyStop
 
 PHASES = ("correctness", "real", "speed")
@@ -194,17 +196,68 @@ def _default_make_skills(cfg: Config, backend: Any) -> Callable[[Any], Any]:
     return lambda b: Skills(b, config=config, poses=poses, speed_scale=b.speed_scale)
 
 
+def _episode_timeout(cfg: Config) -> float:
+    """Seconds one episode may take: the safety watchdog and the sandbox kill use the same number."""
+    return float((cfg.so101.get("watchdogs") or {}).get("episode_timeout_s", 40.0))
+
+
 def _default_make_host(cfg: Config) -> Callable[[], Any]:
     from caap.policy_host import PolicyHost
 
-    timeout = float((cfg.so101.get("watchdogs") or {}).get("episode_timeout_s", 40.0))
+    timeout = _episode_timeout(cfg)
     return lambda: PolicyHost(timeout_s=timeout)
 
 
-def _default_ask(bus: EventBus) -> Callable[..., Any]:
-    from caap.ui.keys import prompt_operator
+def _drop_typed_ahead() -> int:
+    """Empty the console's key buffer (Windows console only) and say how many keys went. A key
+    pressed before a prompt is on the screen (a second r, an r typed while the model was still
+    revising) must never start the arm: only a key pressed at the prompt counts."""
+    if sys.platform != "win32" or not _interactive():
+        return 0
+    import msvcrt
 
-    return lambda keys, message: prompt_operator(list(keys), message, bus=bus)
+    dropped = 0
+    while dropped < 4096 and msvcrt.kbhit():
+        if msvcrt.getwch() == "\x03":
+            raise KeyboardInterrupt
+        dropped += 1
+    return dropped
+
+
+def _default_ask(bus: EventBus) -> Callable[..., Any]:
+    from caap.ui.keys import prompt_operator, read_key
+
+    def fresh(keys: Any, **kw: Any) -> Any:
+        if "r" in keys:  # the prompt that moves the arm; a verdict typed early is harmless
+            _drop_typed_ahead()
+        return read_key(keys, **kw)
+
+    return lambda keys, message: prompt_operator(list(keys), message, bus=bus, read=fresh)
+
+
+class _ArmNotices:
+    """Stands in for robot_cmds.Out as the arm's publisher. While the loop runs, the arm's notices
+    (safety stops, warnings) go through the run's event bus: the Live view prints them above itself
+    instead of being overwritten by them, and events.jsonl keeps them. Before and after the loop
+    they go to the console, as in every arm command."""
+
+    def __init__(self, out: Any) -> None:
+        self.out = out
+        self.bus: EventBus | None = None
+
+    def event(self, ev: Any) -> None:
+        bus = self.bus
+        if bus is not None:
+            bus.publish(ev)
+        else:
+            self.out.event(ev)
+
+
+def _ctrl_c_stop(backend: Any) -> bool:
+    """The stop latched in the arm's safety layer is Ctrl-C (not the e-stop keys, not a watchdog).
+    The session then does what every arm command does on Ctrl-C: hold, return to rest, exit 130."""
+    stopped = getattr(getattr(backend, "safety", None), "stopped", None)
+    return getattr(stopped, "reason", "") == "sigint"
 
 
 # ------------------------------------------------------------------------------------ `caap run`
@@ -221,6 +274,7 @@ def execute_run(opts: Any, args: RunArgs, factories: Factories | None = None) ->
         )
         task = cfg.task(args.task)
         phases = parse_phases(args.phases)
+        parse_deadline(args.deadline or task.budgets.get("deadline"), f.now())  # a typo fails here
     except (ConfigError, ValueError) as exc:
         _error(console, "Cannot start the run", str(exc), next_cmd="caap doctor")
         return int(Exit.USAGE)
@@ -259,14 +313,15 @@ def execute_run(opts: Any, args: RunArgs, factories: Factories | None = None) ->
     from caap.commands.robot_cmds import Out, _run_session
 
     out = Out(opts)
+    notices = _ArmNotices(out)
     try:
-        backend = (f.make_backend or _default_make_backend)(opts, out, args.speed_scale)
+        backend = (f.make_backend or _default_make_backend)(opts, notices, args.speed_scale)
     except StackError as exc:
         _error(console, "Cannot build the arm stack", str(exc), exc.hint, exc.next_cmd)
         return int(Exit.USAGE)
 
     def body(connected: Any) -> dict[str, Any]:
-        code = _loop(opts, console, cfg, task, args, phases, f, backend=connected)
+        code = _loop(opts, console, cfg, task, args, phases, f, backend=connected, notices=notices)
         return {"exit_code": code}
 
     return _run_session(out, backend, body, command="run", camera=True)
@@ -282,6 +337,7 @@ def _loop(
     f: Factories,
     *,
     backend: Any,
+    notices: _ArmNotices | None = None,
 ) -> int:
     from caap.ui.renderers import make_renderer
 
@@ -291,6 +347,8 @@ def _loop(
     bus = EventBus([renderer, writer])
     code = int(Exit.FAILED)
     try:
+        if notices is not None:
+            notices.bus = bus
         try:
             llm = (f.make_llm or _default_make_llm)(cfg, run_dir, bus)
             control = cfg.so101.get("control") or {}
@@ -314,6 +372,7 @@ def _loop(
                     prompts=prompts_mod if judge_ok else None,
                     task_text=task.text,
                     judge=judge_ok,
+                    timeout_s=_episode_timeout(cfg),
                 )
         except StackError as exc:
             _error(console, "Cannot build the run", str(exc), exc.hint, exc.next_cmd)
@@ -339,9 +398,14 @@ def _loop(
         except KeyboardInterrupt:
             return int(Exit.INTERRUPTED)
         code = exit_code_for(result)
+        if result.stopped_by == "estop" and backend is not None and _ctrl_c_stop(backend):
+            code = int(Exit.INTERRUPTED)  # Ctrl-C in the middle of a move: rest and exit 130, not 3
+        bus.flush()  # events.jsonl holds everything, RunFinished included, before the report reads it
         _write_report(run_dir)
         return code
     finally:
+        if notices is not None:
+            notices.bus = None
         bus.close()
         for closer in (renderer, writer):
             try:
@@ -415,9 +479,9 @@ def execute_real_run(
 
     console = make_console(opts)
     try:
-        src = policy.read_text(encoding="utf-8")
-    except OSError as exc:
-        _error(console, "Cannot read the policy", str(exc))
+        src = policy.read_text(encoding="utf-8-sig")  # an editor's byte-order mark is not policy text
+    except (OSError, UnicodeError) as exc:
+        _error(console, "Cannot read the policy", str(exc), "save the file as UTF-8 text")
         return int(Exit.USAGE)
     if not gate.is_validated(src):
         _error(
@@ -454,16 +518,27 @@ def execute_real_run(
     from caap.commands.robot_cmds import Out, _run_session
 
     out = Out(opts)
-    backend = (f.make_backend or _default_make_backend)(opts, out, speed_scale)
+    notices = _ArmNotices(out)
+    backend = (f.make_backend or _default_make_backend)(opts, notices, speed_scale)
 
     def body(connected: Any) -> dict[str, Any]:
-        return {"exit_code": _real_trials(opts, console, cfg, task, policy, src, trials, f, connected)}
+        code = _real_trials(opts, console, cfg, task, policy, src, trials, f, connected, notices)
+        return {"exit_code": code}
 
     return _run_session(out, backend, body, command="real run", camera=True)
 
 
 def _real_trials(
-    opts: Any, console: Any, cfg: Config, task: Any, policy: Path, src: str, trials: int, f: Factories, backend: Any
+    opts: Any,
+    console: Any,
+    cfg: Config,
+    task: Any,
+    policy: Path,
+    src: str,
+    trials: int,
+    f: Factories,
+    backend: Any,
+    notices: _ArmNotices | None = None,
 ) -> int:
     from caap.ui.renderers import make_renderer
 
@@ -475,6 +550,8 @@ def _real_trials(
     successes = 0
     stopped = ""
     try:
+        if notices is not None:
+            notices.bus = bus
         bus.publish(
             RunStarted(
                 task=task.name,
@@ -501,6 +578,7 @@ def _real_trials(
             prompts=prompts_mod if judge_ok else None,
             task_text=task.text,
             judge=judge_ok,
+            timeout_s=_episode_timeout(cfg),
         )
         durations: list[float] = []
         for index in range(1, trials + 1):
@@ -509,9 +587,12 @@ def _real_trials(
             except OperatorQuit:
                 stopped = "operator"
                 break
-            except SafetyStop:
+            except SafetyStop as stop:
                 stopped = "estop"
+                bus.publish(Notice(level="error", message=f"safety stop: {stop}"))
                 break
+            if trial.record is not None:  # caap report reads the real episodes from here
+                append_jsonl(run_dir / "episodes.jsonl", trial.record)
             successes += int(trial.success)
             if trial.success and trial.duration_s:
                 durations.append(trial.duration_s)
@@ -541,9 +622,11 @@ def _real_trials(
             )
         )
         if stopped == "estop":
-            return int(Exit.SAFETY)
+            return int(Exit.INTERRUPTED if _ctrl_c_stop(backend) else Exit.SAFETY)
         return int(Exit.OK if ok else Exit.FAILED)
     finally:
+        if notices is not None:
+            notices.bus = None
         bus.close()
         for closer in (renderer, writer):
             try:
