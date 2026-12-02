@@ -295,3 +295,24 @@ def test_the_floor_and_the_speed_cap_told_to_the_model_are_the_ones_the_run_enfo
     run_loop(opt, deps)
     assert seen["speed"] == (8.0, 60.0), "at speed scale 0.5 plan() allows 60 deg/s: the floor is 8 s"
     assert seen["floor"] == 8.0
+
+
+def test_the_speed_phase_starts_from_a_version_that_worked_on_the_arm(env):
+    # v1 works once, then fails; its revision v2 re-passes sim and fails the last trial. Speeding up
+    # v2 would tune (and then run on the arm, faster) a version the arm has only ever failed.
+    arm = ScriptedArm([True, False, False, True])
+    opt, deps, events, llm = make(
+        env,
+        [reply(POLICY), reply(POLICY_V2, "fix the offset"), reply(POLICY_V3, "faster")],
+        [(10, 14.0), (10, 13.0), (10, 9.0)],
+        arm,
+        phases=("correctness", "real", "speed"),
+        real_trials=3,
+        speed_iters=1,
+    )
+    result = run_loop(opt, deps)
+    speed_request = llm.calls[2]["messages"]
+    assert '"hover_z": 0.06' in speed_request[-2]["content"], "the model is asked to speed up v1, not v2"
+    assert speed_request[-1]["content"].startswith("SPEED best=14.0")
+    assert arm.calls == [(1, 1), (1, 2), (2, 3), (3, 1)], "the faster v3 is then confirmed on the arm"
+    assert result.best_version == 3 and final_policy(env) == POLICY_V3

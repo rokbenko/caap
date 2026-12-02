@@ -220,6 +220,7 @@ class _Loop:
                     )
             if passed and "real" in phases:
                 self._real_phase()
+                self._keep_arm_validated()  # the speed phase starts from a version that worked there
             if passed and "speed" in phases:
                 self._speed_phase()
         except _Stop as stop:
@@ -483,7 +484,7 @@ class _Loop:
         if kept is None or self.best is kept or self.best.real_ok:
             return
         dropped = self.best
-        self._notice("warn", f"v{dropped.n} did not survive the arm; the final policy is v{kept.n}, which did")
+        self._notice("warn", f"v{dropped.n} did not survive the arm; going on with v{kept.n}, which did")
         if dropped.phase == "speed":
             self.bus.publish(
                 SpeedCandidate(
