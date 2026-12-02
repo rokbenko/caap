@@ -1308,7 +1308,7 @@ def episodes_table(records: Sequence[Mapping[str, Any]]) -> RenderableType:
 
 
 def bench_progress_table(rows: Sequence[Any]) -> RenderableType:
-    """`caap bench`, live: one row per model (`BenchProgress` events)."""
+    """A live table of `BenchProgress` events: one row per model."""
     table = _table(
         box=theme.table_box(),
         header_style=theme.S_MUTED,
