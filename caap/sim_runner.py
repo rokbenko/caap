@@ -159,13 +159,24 @@ def environment_success(backend: Any, config: Mapping[str, Any]) -> tuple[bool, 
         "gripper_open": gripper >= GRIPPER_OPEN_MIN_PCT or not want.get("gripper_open", True),
         "arm_home": home_dev <= HOME_TOLERANCE_DEG or not want.get("arm_home", True),
     }
+    cube = [round(float(v), 3) for v in truth.get("cube_xyz", [])]
     info = {
         "in_bowl": in_bowl,
         "gripper": round(gripper, 1),
         "home_dev_deg": round(home_dev, 1),
-        "cube_xyz": [round(float(v), 4) for v in truth.get("cube_xyz", [])],
+        "cube_xyz": cube,
     }
-    return all(checks.values()), {**info, "failed_checks": [k for k, v in checks.items() if not v]}
+    reasons = {
+        "cube_in_bowl": f"the cube is not in the bowl (it ended at {cube})",
+        "gripper_open": f"the gripper is not open ({gripper:.0f} of 100)",
+        "arm_home": f"the arm is not home ({home_dev:.0f} deg away; end with go_home())",
+    }
+    failed = [k for k, v in checks.items() if not v]
+    return all(checks.values()), {
+        **info,
+        "failed_checks": failed,
+        "reasons": [reasons[k] for k in failed],
+    }
 
 
 def _sim_poses(cfg: Mapping[str, Any]) -> dict[str, Any]:
@@ -220,9 +231,7 @@ def run_episode(
         if returned != "done":
             error = returned or "the policy returned nothing"
         else:
-            error = "the policy said done but the environment disagrees: " + ", ".join(
-                env["failed_checks"]
-            )
+            error = "the policy returned done but " + "; ".join(env["reasons"])
     marks = dict(result.marks)
     failing = max(marks, key=lambda k: marks[k]) if (not success and marks) else None
     record = EpisodeRecord(

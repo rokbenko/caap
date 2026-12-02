@@ -340,7 +340,8 @@ class Skills:
     # ---- sensing ---------------------------------------------------------------------------
     def look(self, duration: float = 1.0) -> bool:
         """Move to the taught LOOK pose (the camera looks down at the work area), let the image
-        settle and detect the cube. Call this before detect_cube(). True if the cube was found."""
+        settle and detect the cube. Call this before detect_cube(). True if the cube was found.
+        The move is stretched beyond `duration` when the speed limit needs it."""
         pose = self._pose("look")
         self._move_joints(pose, duration, settle_s=LOOK_SETTLE_S)
         det = self.backend.detect_cube()
@@ -463,7 +464,8 @@ class Skills:
         return bool(self.backend.is_holding())
 
     def go_home(self, duration: float = 1.0) -> None:
-        """Move to the taught HOME pose with the gripper open."""
+        """Move to the taught HOME pose with the gripper open. Stretched beyond `duration` when
+        the speed limit needs it."""
         pose = self._pose("home")
         pose[5] = 100.0  # "with the gripper open"
         self._move_joints(pose, duration, settle_s=0.1)

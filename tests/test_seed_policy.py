@@ -86,7 +86,7 @@ def test_failures_carry_the_diagnostics_the_loop_needs():
     assert summary.refusals == {"too_fast@0": 2}
     out = summary.outcomes[0]
     assert not out.ok and out.failing_segment == "approach" and out.refusals == ["too_fast@0"]
-    assert "disagrees" in (out.error or "")  # it said done, the cube is not in the bowl
+    assert "returned done but the cube is not in the bowl" in (out.error or "")
     assert len(summary.failures) == 2 and summary.records[0].success is False
     assert summary.keyframe_png is None or summary.keyframe_png.startswith(b"\x89PNG")
 
