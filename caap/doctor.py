@@ -31,7 +31,7 @@ MODELS = "Models and keys"
 SIMULATION = "Simulation"
 GROUPS: tuple[str, ...] = (SYSTEM, ROBOT, MODELS, SIMULATION)
 
-ROLES_CHECKED: tuple[str, ...] = ("coder", "judge", "fast", "agent", "coder_alt")
+ROLES_CHECKED: tuple[str, ...] = ("coder", "judge", "fast", "agent", "supervisor", "coder_alt")
 PACKAGES: tuple[tuple[str, str], ...] = (  # (import name, distribution name)
     ("mujoco", "mujoco"),
     ("numpy", "numpy"),

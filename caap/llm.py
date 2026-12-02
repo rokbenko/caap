@@ -605,7 +605,7 @@ class LLM:
     ) -> LLMResult:
         if json_schema is not None:
             text = json.dumps(_example_for_schema(json_schema))
-        elif purpose == "agent":
+        elif purpose in ("agent", "supervisor"):
             text = "FAIL: the stub model cannot control the arm"
         else:
             text = stub_policy_reply()

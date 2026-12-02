@@ -29,8 +29,10 @@ from caap.paths import config_dir as default_config_dir
 from caap.paths import repo_root
 from caap.types import JOINTS, Arm
 
-ROLES: tuple[str, ...] = ("coder", "judge", "fast", "agent", "coder_alt")
-REASONING_PURPOSES: tuple[str, ...] = ("code", "judge", "agent")
+ROLES: tuple[str, ...] = ("coder", "judge", "fast", "agent", "supervisor", "coder_alt")
+ROLE_STANDS_IN: dict[str, str] = {"supervisor": "agent"}
+"""A models.yaml written before a role existed: use this role's YAML default instead."""
+REASONING_PURPOSES: tuple[str, ...] = ("code", "judge", "agent", "supervisor")
 DEFAULT_MAX_TOKENS = 8000
 DEFAULT_TEMPERATURE = 0.2
 DEFAULT_CONCURRENCY = 2
@@ -159,11 +161,14 @@ class ModelSpec:
 
         Sent only when the model declares it. A purpose the model does not list (for example
         "speed") uses the model's "code" setting rather than the provider default, which on
-        NVIDIA's host is the slowest one."""
+        NVIDIA's host is the slowest one. The supervisor steers the arm live, like the agent, and
+        uses the agent's setting (measured: no reasoning, no success)."""
         spec = self.reasoning
         if not spec or not spec.get("param"):
             return None
         value = spec.get(purpose)
+        if value is None and purpose == "supervisor":
+            value = spec.get("agent")
         if value is None and purpose not in REASONING_PURPOSES:
             value = spec.get("code")
         if value is None:
@@ -287,7 +292,7 @@ class Config:
             env_value = self.env_get("CAAP_" + role.upper())
             if env_value:
                 return self.model(env_value).key
-            default = self.defaults.get(role)
+            default = self.defaults.get(role) or self.defaults.get(ROLE_STANDS_IN.get(role, ""))
             if default:
                 return self.model(str(default)).key
             raise ConfigError(f"no model configured for role {role!r}; set CAAP_{role.upper()}")
