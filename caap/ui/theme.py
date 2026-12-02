@@ -203,12 +203,23 @@ def table_box() -> Box:
     return box.ASCII2 if is_ascii() else box.SIMPLE_HEAD
 
 
+_ASCII_MAP = str.maketrans(
+    {
+        "·": "-", "•": "-", "—": "-", "–": "-", "→": "->", "←": "<-", "…": "...", "×": "x",
+        "°": " deg", "’": "'", "‘": "'", "“": '"', "”": '"', "✔": "+", "✖": "x", "⚠": "!",
+        "▸": ">", "●": "*", "◆": "*", "─": "-", "━": "=", "│": "|", "█": "#", "░": ".",
+    }
+)
+
+
+def ascii_text(text: object) -> str:
+    """Always ASCII: typographic glyphs map to look-alikes, anything else becomes '?'."""
+    return str(text).translate(_ASCII_MAP).encode("ascii", "replace").decode("ascii")
+
+
 def safe(text: object) -> str:
     """Text from the outside world (LLM output, errors) made safe for the active charset."""
-    s = str(text)
-    if is_ascii():
-        return s.encode("ascii", "replace").decode("ascii")
-    return s
+    return ascii_text(text) if is_ascii() else str(text)
 
 
 def title(text: str, emoji: str = "") -> str:

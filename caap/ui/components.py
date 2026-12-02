@@ -62,6 +62,13 @@ def block(renderable: RenderableType) -> RenderableType:
     return spaced(fit(renderable))
 
 
+def _table(**kwargs: Any) -> Table:
+    """A Rich table with the house spacing: two spaces between columns, never four."""
+    kwargs.setdefault("collapse_padding", True)
+    kwargs.setdefault("border_style", theme.MUTED)  # the rule under the header
+    return Table(**kwargs)
+
+
 def _kv_grid(rows: Sequence[tuple[str, RenderableType | str]], label_w: int = theme.LABEL_W) -> Table:
     """Label/value rows: bold labels, coloured values (the body of CrewAI's panels)."""
     grid = Table.grid(padding=(0, 2))
@@ -185,7 +192,7 @@ def header_panel(run: Any = None, *, title: str = "CaaP · Code as a Policy") ->
 
 
 class PhaseRule:
-    """`━━ 1 · CORRECTNESS (simulation) ━━━━━━━━━━` with a blank line above and below."""
+    """`━━ 1 · CORRECTNESS (simulation) ━━━━━━━━━━` followed by a blank line."""
 
     def __init__(self, index: int, total: int, name: str, subtitle: str = "") -> None:
         self.index, self.total, self.name, self.subtitle = index, total, name, subtitle
@@ -204,7 +211,6 @@ class PhaseRule:
         left.append(gl.heavy * fill, style=theme.ACCENT)
         left.no_wrap = True
         left.overflow = "crop"
-        yield Text("")
         yield left
         yield Text("")
 
@@ -254,26 +260,33 @@ def _pass_fraction_ok(success: int, total: int, threshold: float = 0.9) -> bool:
     return total > 0 and success >= threshold * total
 
 
-def trial_table(trials: Sequence[Any]) -> RenderableType:
+_TRIAL_COLUMNS = (  # header, width, justify: fixed, so rows printed one by one still line up
+    ("#", 2, "right"),
+    ("verdict", 7, "left"),
+    ("vision", 6, "left"),
+    ("time", 7, "right"),
+    ("track err", 9, "right"),
+    ("xy offset", 15, "left"),
+    ("recoveries", 10, "right"),
+)
+
+
+def trial_table(trials: Sequence[Any], *, header: bool = True) -> RenderableType:
     """Real-arm trials: verdict (and the human's y/n), vision judge, time, tracking error,
-    xy offset, recoveries. Items are `RealTrial` events or dicts."""
+    xy offset, recoveries. Items are `RealTrial` events or dicts. Columns have fixed widths, so a
+    trial can be printed on its own (`header=False`) under the table that was printed before."""
     gl = theme.g()
-    table = Table(
+    table = _table(
         box=theme.table_box(),
-        show_header=True,
+        show_header=header,
         header_style=theme.S_MUTED,
         pad_edge=False,
         padding=(0, 2),
         show_edge=False,
         expand=False,
     )
-    table.add_column("#", justify="right", no_wrap=True)
-    table.add_column("verdict", no_wrap=True)
-    table.add_column("vision", no_wrap=True)
-    table.add_column("time", justify="right", no_wrap=True)
-    table.add_column("track err", justify="right", no_wrap=True)
-    table.add_column("xy offset", no_wrap=True)
-    table.add_column("recoveries", justify="right", no_wrap=True)
+    for name, width, justify in _TRIAL_COLUMNS:
+        table.add_column(name, justify=justify, no_wrap=True, width=width)  # type: ignore[arg-type]
     for t in trials:
         success = bool(_get(t, "success", False))
         human = _get(t, "human")
@@ -300,7 +313,7 @@ def trial_table(trials: Sequence[Any]) -> RenderableType:
             (f"{offset[0]:+.1f}, {offset[1]:+.1f} cm" if offset else Text("-", style=theme.S_MUTED)),
             Text(str(recoveries), style=theme.S_WARN if recoveries else theme.S_MUTED),
         )
-    return spaced(Padding(table, (0, 0, 0, 3)))
+    return Padding(table, (0, 0, 0, 3))
 
 
 def speed_sparkline(times: Sequence[float], accepted: Sequence[bool] | None = None) -> Text:
@@ -323,11 +336,13 @@ def speed_sparkline(times: Sequence[float], accepted: Sequence[bool] | None = No
         text.append(char, style=colour)
     text.append("  ")
     text.append(fmt.secs(times[0]), style=theme.S_MUTED)
-    if len(times) > 1:
+    kept = list(times) if accepted is None else [t for t, ok in zip(times, accepted) if ok]
+    best = min(kept) if kept else None
+    if len(times) > 1 and best is not None:
         text.append(f" {gl.to} ", style=theme.S_MUTED)
-        text.append(fmt.secs(times[-1]), style=theme.S_DONE if times[-1] < times[0] else theme.S_WARN)
-        if times[-1] > 0 and times[-1] < times[0]:
-            text.append(f" {gl.sep} {fmt.ratio(times[0] / times[-1])} faster", style=theme.S_DONE)
+        text.append(fmt.secs(best), style=theme.S_DONE if best < times[0] else theme.S_WARN)
+        if 0 < best < times[0]:
+            text.append(f" {gl.sep} {fmt.ratio(times[0] / best)} faster", style=theme.S_DONE)
     return text
 
 
@@ -385,10 +400,14 @@ class _Tree:
         return out
 
 
-def version_block(view: VersionView, *, now: float | None = None) -> RenderableType:
+def version_block(
+    view: VersionView, *, now: float | None = None, frozen: bool = False
+) -> RenderableType:
     """One version of the policy as a tree: what changed, static check, sim bar, refusals, lesson.
-    Pieces still in flight show a spinner (the Live renderer re-renders them every tick)."""
+    Pieces still in flight show a spinner (the Live renderer re-renders them every tick); a
+    `frozen` block (committed before it finished) shows a still circle instead."""
     gl = theme.g()
+    busy = "pending" if frozen else "run"
     verb = "revised" if view.revised else "written"
     head = _line(
         " " * theme.INDENT,
@@ -417,7 +436,7 @@ def version_block(view: VersionView, *, now: float | None = None) -> RenderableT
 
     # static check
     if view.static_ok is None:
-        tree.add(_icon("run"), Text("static check", style=theme.S_PROGRESS))
+        tree.add(_icon(busy), Text("static check", style=theme.S_PROGRESS if not frozen else theme.S_MUTED))
     elif view.static_ok:
         tree.add(_icon("ok"), Text("static check"))
     else:
@@ -445,11 +464,10 @@ def version_block(view: VersionView, *, now: float | None = None) -> RenderableT
                 body.append(f"   median {fmt.secs(view.median_time_s)}", style=theme.S_MUTED)
             if view.refusals:
                 subs.append(_refusal_text(view.refusals))
-            for failure in view.failures[: theme.MAX_FAILURES]:
-                subs.append(Text(theme.safe(fmt.trunc(failure, 100)), style=theme.S_MUTED))
-            hidden = len(view.failures) - theme.MAX_FAILURES
-            if hidden > 0:
-                subs.append(Text(f"+{hidden} more failures", style=theme.S_MUTED))
+            if view.failures:  # one line: the first failure, then how many more
+                more = len(view.failures) - 1
+                line = theme.safe(fmt.trunc(view.failures[0], 90)) + (f"  (+{more} more)" if more else "")
+                subs.append(Text(line, style=theme.S_MUTED))
             tree.add(_icon("ok" if passed else "fail"), body, subs)
         else:
             body = Text.assemble(
@@ -457,9 +475,11 @@ def version_block(view: VersionView, *, now: float | None = None) -> RenderableT
                 "  ",
                 sim_bar(success, total, done=finished),
                 "  ",
-                (f"{finished}/{total}" if total else "starting", theme.S_PROGRESS),
+                (f"{finished}/{total} seeds" if total else "starting", theme.S_PROGRESS),
             )
-            tree.add(_icon("run"), body)
+            if finished:
+                body.append(f" {gl.sep} {success} ok", style=theme.S_MUTED)
+            tree.add(_icon(busy), body)
 
     # speed phase result
     if view.speed_accepted is not None and view.speed_time_s is not None:
@@ -948,7 +968,7 @@ def _delta(text: str, good: bool | None) -> Text:
 
 def _report_table(*columns: tuple[str, str]) -> Table:
     """Borderless report table: grey header, a rule under it, columns that wrap instead of cutting."""
-    table = Table(
+    table = _table(
         box=theme.table_box(),
         header_style=theme.S_MUTED,
         show_edge=False,
@@ -1206,7 +1226,7 @@ def versions_table(report: Any) -> RenderableType:
 def episodes_table(records: Sequence[Mapping[str, Any]]) -> RenderableType:
     """Agent baseline episodes (`EpisodeDone.record`): one row each."""
     gl = theme.g()
-    table = Table(
+    table = _table(
         box=theme.table_box(),
         header_style=theme.S_MUTED,
         show_edge=False,
@@ -1242,7 +1262,7 @@ def episodes_table(records: Sequence[Mapping[str, Any]]) -> RenderableType:
 def bench_progress_table(rows: Sequence[Any]) -> RenderableType:
     """`caap bench`, live: one row per model (`BenchProgress` events)."""
     gl = theme.g()
-    table = Table(
+    table = _table(
         box=theme.table_box(),
         header_style=theme.S_MUTED,
         show_edge=False,

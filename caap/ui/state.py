@@ -276,8 +276,14 @@ class RunState:
         return medians[-1] if medians else None
 
     def first_time(self) -> float | None:
+        """Median time of the first version that passed the sim threshold (9 of 10)."""
         for view in self.ordered():
-            if view.median_time_s is not None and view.sim_success:
+            if (
+                view.median_time_s is not None
+                and view.sim_success is not None
+                and view.sim_total
+                and view.sim_success >= 0.9 * view.sim_total
+            ):
                 return view.median_time_s
         return None
 

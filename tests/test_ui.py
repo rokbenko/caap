@@ -11,6 +11,7 @@ from rich.console import Console
 
 from caap.events import (
     AgentTurn,
+    EventBus,
     BenchProgress,
     CodeProposed,
     EpisodeDone,
@@ -32,6 +33,7 @@ from caap.types import CheckResult
 from caap.ui import components as c
 from caap.ui import fmt, theme
 from caap.ui.console import make_console
+from caap.ui.renderers import JsonRenderer, PlainRenderer, RichRenderer, make_renderer, plain_line
 from caap.ui.state import RunState
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "sample_report.json"
@@ -186,7 +188,7 @@ def test_in_progress_version_shows_spinner_and_partial_bar():
     view = state.versions[1]
     assert view.checking and state.current() is view
     out = render(c.version_block(view))
-    assert "sim" in out and "4/10" in out
+    assert "sim" in out and "4/10 seeds" in out and "3 ok" in out
     assert any(ch in out for ch in theme.UNICODE.spinner)
 
 
@@ -381,3 +383,280 @@ def test_recording_svg_has_no_cdn(tmp_path):
     svg = (tmp_path / "terminal.svg").read_text(encoding="utf-8")
     assert "cdnjs" not in svg and "@font-face" not in svg and "pick_place_bowl" in svg
     assert "cdnjs" not in (tmp_path / "terminal.html").read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------------------ renderers
+
+
+def rich_console(width: int = WIDTH, *, terminal: bool = False) -> Console:
+    return Console(
+        file=io.StringIO(),
+        width=width,
+        height=40,
+        record=True,
+        force_terminal=terminal,
+        color_system="truecolor" if terminal else None,
+        legacy_windows=False,
+    )
+
+
+def test_state_reduces_a_run():
+    state = RunState()
+    for event in all_events():
+        state.feed(event)
+    assert state.run is not None and state.finished is not None and state.finished.ok
+    assert [v.version for v in state.ordered()][:2] == [1, 2]
+    assert state.llm_calls == 1 and state.tokens_in == 2700 and state.usd == pytest.approx(0.002)
+    assert state.first_time() == pytest.approx(14.2)  # v1 was 6/10, so v2 is the first correct one
+    assert state.best_time() == pytest.approx(9.6)
+    assert state.real_counts() == (1, 1)
+    assert state.versions[1].sim_counts() == (6, 10, 10)
+
+
+def test_plain_renderer_handles_every_event_type_in_ascii():
+    buf = io.StringIO()
+    renderer = PlainRenderer(stream=buf, timestamps=False)
+    events = all_events()
+    for event in events:
+        renderer(event)
+    renderer.close()
+    text = buf.getvalue()
+    assert len(text.splitlines()) == len(events)  # one line per event
+    assert text.isascii()
+    for needle in (
+        "run started: task=pick_place_bowl",
+        "phase 1/3: CORRECTNESS",
+        "v1 sim 6/10 median 14.8 s",
+        "too_fast @ step 3 x2",
+        "operator: keys=[r, space]",
+        "real trial 1/5: ok human=y",
+        "speed candidate 9.6 s: accepted",
+        "agent episode 1 turn 1",
+        "episode done",
+        "bench nemotron_super_vl_nebius run 1/3: running",
+        "warn: Token Factory",
+        "run finished: ok",
+    ):
+        assert needle in text, needle
+
+
+def test_plain_lines_for_events_added_later_do_not_crash():
+    from dataclasses import dataclass
+
+    from caap.events import Event
+
+    @dataclass(kw_only=True)
+    class Future(Event):
+        thing: int = 3
+
+    line = plain_line(Future(), timestamps=False)
+    assert "Future" in line and "thing=3" in line
+
+
+def test_json_renderer_writes_one_json_object_per_event():
+    buf = io.StringIO()
+    renderer = JsonRenderer(buf)
+    events = all_events()
+    for event in events:
+        renderer(event)
+    rows = [json.loads(line) for line in buf.getvalue().splitlines()]
+    assert [r["type"] for r in rows] == [e.kind for e in events]
+    assert rows[0]["task"] == "pick_place_bowl"
+
+
+def test_rich_renderer_prints_a_clean_transcript_without_live():
+    console = rich_console()
+    renderer = RichRenderer(console, live=False, save=False)
+    for event in all_events():
+        renderer(event)
+    renderer.close()
+    out = console.export_text()
+    for needle in (
+        "CaaP · Code as a Policy",
+        "1 · CORRECTNESS (simulation)",
+        "v1  ✔ written  12.4 s · 3.1k tok · $0.002",
+        "██████░░░░  6/10   median 14.8 s",
+        "too_fast @ step 3 ×2",
+        "v2  ✔ revised",
+        "2 · REAL ADAPTATION",
+        "verdict",
+        "+0.4, -0.2 cm",
+        "3 · SPEED",
+        "Speed",
+        "faster",
+        "judge call failed: timeout",
+        "Token Factory returned 429",
+        "DONE",
+        "Next   caap real run runs/20261202-141502/policy_v5.py",
+    ):
+        assert needle in out, needle
+    assert "Traceback" not in out
+    assert max(len(line) for line in out.splitlines()) <= WIDTH
+
+
+def test_live_view_shows_work_in_flight():
+    console = rich_console()
+    renderer = RichRenderer(console, live=False, save=False)
+    events = all_events()
+    for event in events[:3]:  # RunStarted, PhaseStarted, LLM call started
+        renderer(event)
+    snapshot = rich_console()
+    snapshot.print(renderer._build_live())
+    out = snapshot.export_text()
+    assert "writing" in out and "Nemotron" in out and "v1" in out  # the first version is being written
+    for event in events[3:14]:  # up to part-way through the sim of v1
+        renderer(event)
+    snapshot = rich_console()
+    snapshot.print(renderer._build_live())
+    out = snapshot.export_text()
+    assert "v1" in out and "seeds" in out and "elapsed" in out and "LLM call" in out
+
+
+def test_diff_panel_stays_in_the_live_view_for_the_latest_version():
+    console = rich_console()
+    renderer = RichRenderer(console, live=False, save=False)
+    for event in all_events():
+        renderer(event)
+        if event.kind == "SimStarted" and event.version == 2:
+            break
+    snapshot = rich_console()
+    snapshot.print(renderer._build_live())
+    out = snapshot.export_text()
+    assert "diff v1 → v2" in out and "approach_z" in out and "@@" in out
+
+
+def test_live_renderer_runs_on_a_terminal_and_cleans_up():
+    import time as _time
+
+    console = rich_console(terminal=True)
+    renderer = RichRenderer(console, live=True, save=False)
+    bus = EventBus([renderer])
+    for event in all_events():
+        bus.publish(event)
+        _time.sleep(0.005)
+    bus.close()
+    renderer.close()
+    out = console.file.getvalue()
+    assert "CaaP" in out and "DONE" in out and "Traceback" not in out
+    assert renderer._live is None and console.record  # recording restored
+
+
+def test_renderer_saves_terminal_svg_and_html_into_the_run_dir(tmp_path):
+    console = rich_console()
+    renderer = RichRenderer(console, live=False)
+    events = all_events()
+    events[0] = RunStarted(task="pick_place_bowl", run_dir=str(tmp_path))
+    for event in events:
+        renderer(event)
+    svg = (tmp_path / "terminal.svg").read_text(encoding="utf-8")
+    assert "pick_place_bowl" in svg and "cdnjs" not in svg
+    assert (tmp_path / "terminal.html").exists()
+
+
+def test_pause_prints_the_operator_prompt_and_resume_restarts():
+    console = rich_console(terminal=True)
+    renderer = RichRenderer(console, live=True, save=False)
+    for event in all_events()[:2]:
+        renderer(event)
+    assert renderer._live is not None
+    renderer(OperatorPrompt(keys=["r", "space"], message="Reset the scene, then press [r] to run"))
+    renderer.pause()
+    assert renderer._live is None
+    assert "Trial 1" in console.file.getvalue() and "Reset the scene" in console.file.getvalue()
+    renderer.resume()
+    assert renderer._live is not None
+    renderer.close()
+
+
+def test_make_renderer_picks_the_right_renderer(monkeypatch):
+    from caap.commands.common import GlobalOptions
+
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    tty = rich_console(terminal=True)
+    assert isinstance(make_renderer(GlobalOptions(), tty), RichRenderer)
+    assert isinstance(make_renderer(GlobalOptions(ui="plain"), tty), PlainRenderer)
+    assert isinstance(make_renderer(GlobalOptions(no_color=True), tty), PlainRenderer)
+    assert isinstance(make_renderer(GlobalOptions(json=True), tty), JsonRenderer)
+    assert isinstance(make_renderer(GlobalOptions(), rich_console(terminal=False)), PlainRenderer)
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert isinstance(make_renderer(GlobalOptions(), tty), PlainRenderer)
+
+
+def test_read_key_from_a_pipe(monkeypatch):
+    from caap.ui import keys
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("x\nr\n"))
+    assert keys.read_key(["r", "space"]) == "r"
+    monkeypatch.setattr("sys.stdin", io.StringIO(" \n"))
+    assert keys.read_key(["space"]) == "space"
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert keys.read_key(["r"]) is None
+    assert keys.normalise("\x1b") == "esc" and keys.normalise("Y") == "y"
+
+
+def test_prompt_operator_publishes_pauses_reads_and_resumes():
+    from caap.ui import keys
+
+    calls: list[str] = []
+
+    class FakeRenderer:
+        def pause(self):
+            calls.append("pause")
+
+        def resume(self):
+            calls.append("resume")
+
+    seen: list = []
+    bus = EventBus([seen.append])
+    key = keys.prompt_operator(
+        ["r"],
+        "press [r]",
+        bus=bus,
+        renderer=FakeRenderer(),
+        read=lambda valid, timeout=None: calls.append("read") or "r",
+    )
+    bus.close()
+    assert key == "r" and calls == ["pause", "read", "resume"]
+    assert seen and seen[0].kind == "OperatorPrompt"
+
+
+# ------------------------------------------------------------------ ui demo
+
+
+def test_ui_demo_runs_plain_and_fast():
+    from typer.testing import CliRunner
+
+    from caap.cli import app
+
+    result = CliRunner().invoke(app, ["ui", "demo", "--plain", "--fast"])
+    assert result.exit_code == 0, result.output
+    for needle in ("ILLUSTRATIVE", "run finished: ok", "kpi_cards", "compare_table", "doctor_panels", "FAILED"):
+        assert needle in result.output, needle
+
+
+def test_ui_demo_saves_a_recording(tmp_path):
+    from typer.testing import CliRunner
+
+    from caap.cli import app
+
+    target = tmp_path / "terminal.svg"
+    result = CliRunner().invoke(app, ["ui", "demo", "--fast", "--svg", str(target)])
+    assert result.exit_code == 0, result.output
+    assert target.exists() and "<svg" in target.read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------------------ help styling
+
+
+def test_help_panels_are_ordered_and_styling_is_idempotent():
+    from typer.testing import CliRunner
+
+    from caap.cli import app
+    from caap.ui import help as ui_help
+
+    ui_help.apply()
+    ui_help.apply()
+    out = CliRunner().invoke(app, ["--help"]).output
+    positions = [out.index(panel) for panel in ("Setup", "Robot", "Simulation", "Policy loop", "Results")]
+    assert positions == sorted(positions), "panels must read Setup, Robot, Simulation, Policy loop, Results"
+    assert "doctor" in out and "ui" in out
