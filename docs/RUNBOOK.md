@@ -36,17 +36,25 @@ motion takes longer than in the simulation: raise `watchdogs.episode_timeout_s` 
 
 ## 3. The loop
 
+The coder is `nemotron_super_vl_nebius:none`: Nemotron 3.5 Super VL with reasoning off. Measured on
+Token Factory today: one call takes 3 to 5 seconds, a whole simulation loop about a minute. With the
+default `low` reasoning one call took about 85 seconds (10k reasoning tokens) and a whole loop over 10
+minutes, with no better policy. Leave `:none` on; `:low` is the slow, expensive control row.
+
 Simulation only (no arm, safe to run in a second terminal while you do other things):
 
 ```text
-caap run --task pick_place_bowl --sim-only --coder nemotron_super_vl_nebius --max-iters 8 --speed-iters 4 --budget-usd 3
+caap run --task pick_place_bowl --sim-only --coder nemotron_super_vl_nebius:none --max-iters 8 --speed-iters 4 --budget-usd 3
 ```
 
 The full loop with real trials (you reset and judge each trial):
 
 ```text
-caap run --task pick_place_bowl --coder nemotron_super_vl_nebius --phases correctness,real,speed --real-trials 5 --speed-iters 4 --budget-usd 5 --speed-scale 0.5
+caap run --task pick_place_bowl --coder nemotron_super_vl_nebius:none --phases correctness,real,speed --real-trials 5 --speed-iters 4 --budget-usd 5 --speed-scale 0.5
 ```
+
+If a call fails with HTTP 529 "System is overloaded" (shared hackathon capacity), the run retries it up
+to six times by itself; start the command again if it still gives up.
 
 The run directory (`runs\<time>-pick_place_bowl\`) holds `policy_vN.py`, `policy_final.py`,
 `events.jsonl`, `llm.jsonl`, `episodes.jsonl`, `run_summary.json`. The lessons file `memory\notes.md`
@@ -68,8 +76,8 @@ keys typed ahead are dropped. Hold Esc or Space until the arm stops (both are ig
 ## 5. The previous approach, for the comparison (same model, same skills, same safety layer)
 
 ```text
-caap baseline agent --episodes 10 --backend sim --model nemotron_super_vl_nebius --speed-scale 0.5
-caap baseline agent --episodes 5 --backend real --model nemotron_super_vl_nebius --speed-scale 0.5   # you at the arm
+caap baseline agent --episodes 10 --backend sim --model nemotron_super_vl_nebius:none --speed-scale 0.5
+caap baseline agent --episodes 5 --backend real --model nemotron_super_vl_nebius:none --speed-scale 0.5   # you at the arm
 ```
 
 ## 6. The numbers and the page
