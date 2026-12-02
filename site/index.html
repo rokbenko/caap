@@ -1,0 +1,1230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CaaP: Code as a Policy</title>
+<meta name="description" content="CaaP turns one sentence into one tested Python file for a robot arm. The author is an open-weights model. The file runs alone, with no model and no network.">
+<meta name="theme-color" content="#0B0F14">
+<meta name="color-scheme" content="dark">
+<meta property="og:title" content="CaaP: Code as a Policy">
+<meta property="og:description" content="Written by a model you can own. Run with no model at all. One sentence in, one tested Python file out.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2311161D'/%3E%3Cpath d='M9 5h9l6 6v16H9z' fill='%23FACC15'/%3E%3C/svg%3E">
+<style>
+/* Colour has one meaning each: green is the model, amber is the policy file, magenta is the supervisor,
+   coral is a failure, slate is the live agent we compare with. */
+:root{
+  --bg:#0B0F14; --panel:#11161D; --line:#1F2933; --line2:#33414F; --text:#E6EDF3; --muted:#8B98A5;
+  --green:#76B900; --amber:#FACC15; --magenta:#E879F9; --coral:#FF5A50; --slate:#7C93AB;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono","Cascadia Mono","Cascadia Code",Menlo,Consolas,"Liberation Mono",monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:76px;background:var(--bg)}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+body{margin:0;background:var(--bg);color:var(--text);font:400 17px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4,p,ul,ol,dl,dd,figure,table{margin:0;padding:0}
+ul,ol{list-style:none}
+a{color:var(--text);text-decoration-color:var(--line2);text-underline-offset:3px}
+a:hover{text-decoration-color:currentColor}
+:focus-visible{outline:2px solid var(--green);outline-offset:3px;border-radius:4px}
+code,.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+code{font-size:.9em}
+.wrap{width:100%;max-width:1168px;margin:0 auto;padding:0 24px}
+.skip{position:absolute;left:-999px;top:8px;background:var(--green);color:var(--bg);padding:10px 14px;border-radius:6px;z-index:30}
+.skip:focus{left:12px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* marks */
+.mk{display:inline-block;flex:none;width:10px;height:10px}
+.mk.policy{height:13px;background:var(--amber);clip-path:polygon(0 0,60% 0,100% 31%,100% 100%,0 100%)}
+.mk.agent{border-radius:50%;background:var(--slate)}
+.mk.sup{width:9px;height:9px;background:var(--magenta);transform:rotate(45deg)}
+.mk.model{background:var(--green);border-radius:2px}
+.mk.check{border:2px solid var(--text);border-radius:2px}
+.mk.person{border:2px solid var(--text);border-radius:50%}
+
+/* top bar */
+.bar{position:sticky;top:0;z-index:20;background:rgba(11,15,20,.9);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;height:56px}
+.brand{display:inline-flex;align-items:center;gap:9px;font:700 18px/1 var(--mono);letter-spacing:-.02em;text-decoration:none}
+.bar nav{display:flex;gap:2px;margin-right:-10px}
+.bar nav a{color:var(--muted);font-size:14.5px;line-height:20px;text-decoration:none;padding:12px 11px;white-space:nowrap}
+.bar nav a:hover{color:var(--text)}
+
+/* type */
+section{padding:clamp(80px,10vw,136px) 0 0}
+h1{font-size:clamp(36px,5.6vw,66px);line-height:1.04;letter-spacing:-.042em;font-weight:700;text-wrap:balance}
+h1 span,h2 .ln{display:block}
+h2{font-size:clamp(30px,4.4vw,46px);line-height:1.08;letter-spacing:-.032em;font-weight:700;max-width:21ch;text-wrap:balance}
+h3{font-size:20px;line-height:1.3;letter-spacing:-.012em;font-weight:650}
+.sub{margin-top:18px;max-width:64ch;color:var(--muted);font-size:18px}
+.sub b,.sub q{color:var(--text);font-weight:500}
+.sub+.sub{margin-top:12px}
+.small{font-size:15px;color:var(--muted);max-width:72ch}
+.h3gap{margin-top:72px}
+.cmd{margin-top:20px;font:400 13.5px/1.5 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.cmd::before{content:"$ ";color:var(--green)}
+.tag{display:inline-block;font:500 12px/1.35 var(--mono);color:var(--muted);border:1px solid var(--line2);border-radius:4px;padding:2px 7px;white-space:nowrap}
+.tag.hyp{border-style:dashed}
+.tag.good{color:var(--green);border-color:rgba(118,185,0,.5)}
+.tag.bad{color:var(--coral);border-color:rgba(255,90,80,.5)}
+
+/* hero */
+.hero{padding-top:clamp(52px,6.6vw,88px)}
+.lede{margin-top:26px;max-width:40em;font-size:clamp(19px,2vw,22px);line-height:1.5}
+.lede2{margin-top:14px;max-width:44em;color:var(--muted);font-size:17px}
+.lede2 .mk{margin:0 10px 1px 2px}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:10px 19px;border:1px solid var(--line2);border-radius:8px;background:transparent;color:var(--text);font:600 16px/1.2 var(--sans);text-decoration:none;cursor:pointer}
+.btn:hover{border-color:var(--muted)}
+.btn.go{background:var(--green);border-color:var(--green);color:#0B0F14}
+.btn.go:hover{background:#86cc0a;border-color:#86cc0a}
+.btn:disabled{opacity:.4;cursor:default;border-color:var(--line2)}
+
+.kpi{display:grid;grid-template-columns:.72fr 1.5fr 1.4fr;margin-top:44px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.kpi>div{padding:26px 28px 24px;display:flex;flex-direction:column}
+.kpi>div+div{border-left:1px solid var(--line)}
+.big{font:600 clamp(42px,4.6vw,54px)/1 var(--mono);letter-spacing:-.05em}
+.big small{font-size:.42em;font-weight:500;letter-spacing:-.03em}
+.nw{display:inline-block;white-space:nowrap}
+.kpi .l{margin-top:12px;font-size:17px;line-height:1.4}
+.kpi .d{margin-top:auto;padding-top:18px;color:var(--muted);font-size:15px;line-height:1.45}
+.kpi .d b{color:var(--text);font:500 15px/1 var(--mono)}
+.note{display:flex;align-items:baseline;gap:14px;margin-top:16px;padding:15px 20px;border:1px solid var(--line2);border-radius:10px;font-size:17px;line-height:1.5}
+.note .tag{color:var(--text);border-color:var(--muted)}
+
+/* bars */
+.race{margin-top:auto;padding-top:20px;display:grid;gap:10px}
+.lane{display:grid;grid-template-columns:132px minmax(0,1fr) 62px;align-items:center;gap:12px;font-size:14.5px}
+.lane .nm{display:flex;align-items:center;gap:9px;color:var(--muted);white-space:nowrap}
+.lane .v{font:500 15px/1 var(--mono);text-align:right}
+.run{display:flex;gap:2px;height:14px}
+.run i{display:block;height:100%}
+.run i:last-child{border-radius:0 4px 4px 0}
+.f-policy{background:var(--amber)}
+.f-move{background:var(--slate)}
+.f-wait{background:repeating-linear-gradient(135deg,var(--slate) 0 2px,#2b3947 2px 6px)}
+@media (prefers-reduced-motion:no-preference){
+  .race .run{animation:grow var(--t,1s) linear .35s both}
+  @keyframes grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+}
+
+/* problem */
+.who{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;margin-top:48px}
+.who dt{font-weight:650;font-size:20px;line-height:1.3;letter-spacing:-.012em}
+.who dt .tag{display:table;margin-top:10px}
+.who dd{margin-top:12px;color:var(--muted)}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:56px}
+.facts li{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:24px}
+.facts .fv{font:600 30px/1.1 var(--mono);letter-spacing:-.045em}
+.facts p{margin:14px 0 18px;font-size:16px;line-height:1.5}
+.facts a{margin-top:auto;font-size:14.5px;color:var(--muted)}
+.facts a:hover{color:var(--text)}
+
+/* flow */
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));column-gap:30px;margin-top:48px}
+.flow li{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 18px 20px}
+.flow li+li::before{content:"";position:absolute;left:-26px;top:50%;width:19px;height:1px;background:var(--muted)}
+.flow li+li::after{content:"";position:absolute;left:-14px;top:calc(50% - 3.5px);width:8px;height:8px;border:solid var(--muted);border-width:1px 1px 0 0;transform:rotate(45deg)}
+.flow .by{display:flex;align-items:center;gap:8px;font-size:13.5px;line-height:1.3;color:var(--muted);min-height:18px}
+.flow h3{margin-top:14px}
+.flow h3 span{font:500 15px/1 var(--mono);color:var(--muted);margin-right:8px}
+.flow p.t{margin-top:8px;font-size:15.5px;line-height:1.5;color:var(--muted)}
+.flow .out{border-color:var(--amber)}
+.flow .out .by{font-family:var(--mono);color:var(--text);font-size:13px}
+.flow .out .t{color:var(--text)}
+.flow .out::before,.flow .out::after{background-color:var(--amber);border-color:var(--amber)}
+.flow .out::after{background:none}
+.loop{position:relative;height:34px;margin-left:calc((100% - 120px)/10);width:calc((100% - 120px)*.6 + 90px);border:1px solid var(--green);border-top:0;border-radius:0 0 10px 10px;background:linear-gradient(var(--green),var(--green)) 33.333% 0/1px 100% no-repeat,linear-gradient(var(--green),var(--green)) 66.666% 0/1px 100% no-repeat}
+.loop::before{content:"";position:absolute;left:-5px;top:0;border:solid transparent;border-width:0 4.5px 8px;border-bottom-color:var(--green)}
+.loop p{position:absolute;left:50%;top:100%;transform:translate(-50%,-50%);background:var(--bg);padding:0 14px;font-size:15.5px;white-space:nowrap}
+.after{margin-top:46px}
+
+/* player */
+.player{margin-top:40px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:18px 20px;border-bottom:1px solid var(--line)}
+.ctl .btn{min-height:42px;padding:9px 16px;font-size:15px}
+.ctl .btn.go{min-width:118px}
+.line{margin-left:auto;font:400 14px/1.45 var(--mono);color:var(--muted);text-align:right}
+.line b{color:var(--text);font-weight:600}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:10px;padding:20px}
+.ver{display:block;width:100%;text-align:left;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:12px 12px 11px;font:400 13.5px/1.35 var(--sans);cursor:pointer}
+.ver:hover:enabled{border-color:var(--muted)}
+.ver[aria-pressed=true]{border-color:var(--text);box-shadow:inset 0 0 0 1px var(--text)}
+.ver:disabled{cursor:default;background:transparent;border-style:dashed}
+.ver:disabled>*{visibility:hidden}
+.ver:disabled .vn{visibility:visible;color:var(--muted);font-weight:400}
+.ver span{display:block}
+.ver .vn{font:600 16px/1.2 var(--mono)}
+.ver .vp{color:var(--muted);font-size:12.5px}
+.ver .vs{margin-top:7px;font:500 13.5px/1.4 var(--mono)}
+.ver .vt{font:400 13.5px/1.4 var(--mono);color:var(--muted)}
+.ver .vv{margin-top:7px;font-weight:600;font-size:13px}
+.cells{display:grid!important;grid-template-columns:repeat(var(--c,10),minmax(0,1fr));gap:2px;margin-top:11px}
+.cells i{height:13px;border-radius:1.5px;box-shadow:inset 0 0 0 1px var(--coral)}
+.cells i.y{background:var(--green);box-shadow:none}
+.ok{color:var(--green)} .no{color:var(--coral)} .so{color:var(--muted)}
+.stage{display:grid;border-top:1px solid var(--line)}
+.pane{grid-area:1/1;visibility:hidden;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:20px 48px;padding:26px 28px 28px;align-content:start}
+.pane.on{visibility:visible}
+.pane h3 .tag{margin-left:10px;vertical-align:3px}
+.pane .vd{margin-top:6px;font-size:16px;color:var(--text)}
+.pane dl{margin-top:18px;display:grid;gap:12px;font-size:15px}
+.pane dt,.pane h4{color:var(--muted);font-size:14px;font-weight:400;line-height:1.4}
+.pane dd{font:500 15px/1.5 var(--mono)}
+.pane li{position:relative;margin-top:9px;padding-left:20px;font-size:15.5px;line-height:1.5}
+.pane li::before{content:"";position:absolute;left:1px;top:.62em;width:7px;height:7px;border-radius:2px;background:var(--green)}
+.end{display:grid;grid-template-columns:repeat(4,auto) minmax(0,1fr);gap:12px 44px;align-items:end;border-top:1px solid var(--line);padding:22px 28px 24px}
+.end.wait{visibility:hidden}
+.end b{display:block;font:600 28px/1.1 var(--mono);letter-spacing:-.045em}
+.end span{font-size:14.5px;color:var(--muted)}
+.end p{font-size:15.5px;line-height:1.5;text-align:right}
+
+/* the file */
+.filerow{display:grid;grid-template-columns:minmax(0,1fr) 268px;gap:40px;margin-top:24px;align-items:start}
+.file{border:1px solid var(--line);border-top:2px solid var(--amber);border-radius:4px 4px 10px 10px;background:var(--panel);min-width:0}
+.file figcaption{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:13px 20px;border-bottom:1px solid var(--line);font:500 14px/1.4 var(--mono)}
+.file figcaption a{margin-left:auto;font-family:var(--sans);color:var(--muted)}
+.file figcaption a:hover{color:var(--text)}
+pre{margin:0;overflow-x:auto;padding:18px 20px 20px;font:400 13px/1.7 var(--mono);tab-size:4}
+pre .k{color:#9DB7D0} pre .s{color:var(--amber)} pre .c{color:var(--muted)}
+.reads h3{font-size:16.5px}
+.reads p{margin-top:4px;font-size:15px;line-height:1.5;color:var(--muted)}
+.reads li+li{margin-top:22px}
+
+/* video */
+.film{margin-top:32px;max-width:960px}
+.film video{display:block;width:100%;height:auto;max-height:600px;background:#000;border:1px solid var(--line);border-radius:10px}
+.film figcaption{margin-top:12px;color:var(--muted);font-size:16px;line-height:1.5}
+.film figcaption .mk{margin-right:10px}
+
+/* tables */
+.scroll{overflow-x:auto;margin-top:28px;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font-size:16px;line-height:1.45}
+caption{text-align:left;font-size:20px;font-weight:650;letter-spacing:-.012em;padding-bottom:16px}
+th{text-align:left;font-weight:400}
+thead th{color:var(--muted);font-size:14px;line-height:1.35;vertical-align:bottom;padding:0 20px 12px 0;border-bottom:1px solid var(--line2)}
+tbody th,td{padding:13px 20px 13px 0;vertical-align:top;border-bottom:1px solid var(--line)}
+th:last-child,td:last-child{padding-right:0}
+.r{text-align:right}
+td.n{font-size:15px;white-space:nowrap}
+.t-both{min-width:900px}
+.t-both tbody th{width:232px}
+.t-both th b{display:block;font-weight:600}
+.t-both th span,.mut{color:var(--muted)}
+.t-both .a td{border-bottom-color:transparent;color:var(--muted);padding-bottom:4px}
+.t-both .p td{padding-top:4px}
+.who-is{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.t-held{min-width:640px}
+.t-held td.n span{display:inline-block}
+.meter{display:block;height:6px;margin-top:8px;border-radius:3px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--amber)}
+.meter i.none{background:var(--slate)}
+.t-take{min-width:900px;font-size:15px}
+.t-take td{padding-top:12px;padding-bottom:12px}
+.t-take .dg{min-width:380px}
+.t-cmp thead th{font-size:15px;line-height:1.35;color:var(--text);font-weight:600}
+.t-cmp tbody th{color:var(--muted);font-size:15.5px}
+.t-cmp th:first-child{padding-left:16px}
+.t-cmp td:last-child,.t-cmp th:last-child{padding-right:16px}
+.t-cmp .hl>*{background:var(--panel);color:var(--text);font-weight:600;border-top:1px solid var(--line2);border-bottom-color:var(--line2)}
+.t-cmp .hl th{box-shadow:inset 3px 0 0 var(--amber)}
+.t-cmp .hl b,.t-duel .hl td{font:600 19px/1.3 var(--mono);letter-spacing:-.03em}
+.t-leave{min-width:820px}
+.t-leave th:first-child{width:23%}
+.t-leave td{width:25.6%}
+.t-leave .ran>*{font-size:14.5px;color:var(--muted);border-bottom:0}
+.t-duel{min-width:640px}
+.t-duel th:first-child{width:40%}
+.twocol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 48px;margin-top:28px;color:var(--muted);font-size:16px}
+.twocol b,.twocol .n{color:var(--text);font-weight:600}
+.twocol .n{font-size:.94em}
+.supt{border-top:1px solid var(--line);padding:6px 28px 8px;overflow-x:auto}
+.t-sup{min-width:620px;font-size:15.5px}
+.t-sup thead th{padding-top:14px}
+.t-sup tbody tr:last-child>*{border-bottom:0}
+.t-sup b{font-weight:600}
+.cta{border:1px solid var(--line2);border-radius:12px;background:var(--panel);padding:clamp(26px,4.4vw,52px)}
+.cta h2{max-width:none}
+
+/* bar chart */
+.chart{margin-top:64px;display:grid;gap:26px}
+.chart h3{margin-bottom:2px}
+.chart .g>p{font-size:15.5px;margin-bottom:9px}
+.chart .g>p span{color:var(--muted)}
+.row{display:grid;grid-template-columns:122px minmax(0,1fr);align-items:center;gap:14px;min-height:27px;font-size:15px}
+.row .nm{display:flex;align-items:center;gap:9px;color:var(--muted)}
+.row .trk{display:flex;align-items:center;gap:12px;min-width:0}
+.row .run{flex:none;height:18px;width:calc((100% - 330px)*var(--w))}
+.row .v{font:600 15px/1.2 var(--mono);white-space:nowrap}
+.row .x{color:var(--muted);font-size:14.5px;line-height:1.3}
+
+/* reading rules */
+.read{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 48px;margin-top:24px}
+.read b{display:block;font-weight:600}
+.read li{color:var(--muted);font-size:16px}
+.read li b{color:var(--text)}
+.arm{margin-top:36px;border:1px solid var(--line2);border-radius:12px;background:var(--panel);padding:26px 28px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 36px;align-items:center}
+.arm p+p{margin-top:8px;color:var(--muted);font-size:16px}
+
+/* supervisor */
+.sup h2{display:flex;align-items:baseline;gap:18px;max-width:none}
+.sup h2 .mk{width:20px;height:20px;border-radius:2px}
+.supg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.32fr);gap:48px;margin-top:22px;align-items:start}
+.supg p{color:var(--muted)}
+.supg p+p{margin-top:14px}
+.supg figure{margin-top:6px}
+.supg img{display:block;width:100%;height:auto;border-radius:8px}
+.supg figcaption{margin-top:10px;font-size:14.5px;color:var(--muted)}
+.rules{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;margin-top:52px}
+.rules li{border-top:1px solid var(--magenta);padding-top:14px;font-size:15.5px;line-height:1.5;color:var(--muted)}
+.rules b{display:block;margin-bottom:5px;color:var(--text);font-weight:600;font-size:16.5px;line-height:1.35}
+.score{margin-top:56px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.two{display:grid;grid-template-columns:1fr 1fr}
+.two>div{padding:26px 28px 22px}
+.two>div+div{border-left:1px solid var(--line)}
+.two p{margin-top:10px;display:flex;align-items:center;gap:10px;font-size:17px}
+.two .mut{font-size:15px;display:block;margin-top:2px}
+.two .big{font-size:clamp(40px,4.4vw,52px)}
+.eps{border-top:1px solid var(--line);padding:22px 28px}
+.eps .sq{display:flex;flex-wrap:wrap;gap:4px}
+.eps i{width:17px;height:17px;border-radius:3px;background:var(--amber)}
+.eps i.s{background:var(--magenta)}
+.eps i.f{background:none;box-shadow:inset 0 0 0 2px var(--coral)}
+.key{display:flex;flex-wrap:wrap;gap:6px 24px;margin-top:14px;font-size:14.5px;color:var(--muted)}
+.key span{display:inline-flex;align-items:center;gap:8px}
+.key i{width:12px;height:12px;border-radius:2.5px}
+.cost{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px 24px;border-top:1px solid var(--line);padding:22px 28px 24px}
+.cost dd{font:600 24px/1.2 var(--mono);letter-spacing:-.04em}
+.cost dt{margin-top:4px;font-size:14.5px;line-height:1.4;color:var(--muted)}
+.cost div{display:flex;flex-direction:column-reverse;justify-content:flex-end}
+
+/* walls */
+.gate{display:flex;justify-content:space-between;gap:16px;margin-top:44px;font-size:15px}
+.gate span{display:inline-flex;align-items:center;gap:9px}
+.gate .in::before{content:"";width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--coral)}
+.gate .to::after{content:"";width:22px;height:8px;background:linear-gradient(var(--text),var(--text)) 0 50%/16px 1px no-repeat;clip-path:none}
+.walls{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:14px;counter-reset:w}
+.walls li{counter-increment:w;background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--text);border-radius:3px 3px 8px 8px;padding:16px 16px 18px;font-size:15px;line-height:1.48;color:var(--muted)}
+.walls li::before{content:counter(w);font:500 15px/1 var(--mono);color:var(--muted)}
+.walls b{display:block;margin:10px 0 6px;color:var(--text);font-weight:600;font-size:16.5px;line-height:1.3}
+.guard{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;margin-top:44px}
+.guard h3{font-size:18px;display:flex;align-items:center;gap:10px}
+.guard p{margin-top:8px;font-size:16px;color:var(--muted)}
+
+/* models */
+.mod{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:64px;margin-top:44px;align-items:start}
+.jobs div{display:grid;grid-template-columns:118px minmax(0,1fr);gap:16px;padding:13px 0;border-bottom:1px solid var(--line);font-size:16px}
+.jobs div:first-child{padding-top:0}
+.jobs dt{font-weight:600;display:flex;align-items:center;gap:10px;align-self:start}
+.jobs dd{color:var(--muted)}
+.price{display:flex;flex-wrap:wrap;gap:14px 40px;margin-top:28px}
+.price b{display:block;font:600 28px/1.1 var(--mono);letter-spacing:-.045em}
+.price span{font-size:14.5px;color:var(--muted)}
+.t-dial tbody th{color:var(--muted);font-size:15.5px}
+.t-dial thead th{font-size:15px;color:var(--text)}
+.mod .small{margin-top:18px}
+
+/* company */
+.co{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px 64px;margin-top:26px;align-items:start}
+.co .lead{font-size:19px;line-height:1.55}
+.co dl{margin-top:30px;display:grid;gap:22px}
+.co dt{font-weight:600;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.co dd{margin-top:4px;color:var(--muted)}
+.co h3{font-size:18px}
+.next li{position:relative;margin-top:12px;padding-left:22px;color:var(--muted);font-size:16px;line-height:1.5}
+.next li::before{content:"";position:absolute;left:0;top:.72em;width:11px;height:1px;background:var(--green)}
+.limits{margin-top:56px;padding-top:26px;border-top:1px solid var(--line)}
+.limits p{margin-top:10px;max-width:78ch;color:var(--muted)}
+
+/* footer */
+footer{margin-top:clamp(88px,11vw,144px);border-top:1px solid var(--line);padding:44px 0 56px;font-size:15px;line-height:1.6;color:var(--muted)}
+.fg{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px 64px}
+footer h2{font-size:16px;letter-spacing:0;color:var(--text);font-weight:600;margin-bottom:10px}
+footer li+li,footer p+p{margin-top:8px}
+footer a{color:var(--text)}
+
+@media (max-width:1080px){
+  .walls{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .rules{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .supg{grid-template-columns:minmax(0,1fr)}
+  .supg figure{max-width:760px}
+  .filerow{grid-template-columns:minmax(0,1fr)}
+  .reads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+  .reads li+li{margin-top:0}
+  .end{grid-template-columns:repeat(4,auto);justify-content:start}
+  .end p{grid-column:1/-1;text-align:left}
+}
+@media (max-width:980px){
+  .flow{grid-template-columns:minmax(0,1fr);row-gap:30px}
+  .flow li+li::before{left:26px;top:-26px;width:1px;height:19px}
+  .flow li+li::after{left:22.5px;top:-15px;transform:rotate(135deg)}
+  .loop{height:auto;width:auto;margin:22px 0 0;border:0;border-left:2px solid var(--green);border-radius:0;background:none;padding:2px 0 2px 16px}
+  .loop::before{display:none}
+  .loop p{position:static;transform:none;padding:0;white-space:normal}
+  .after{margin-top:26px}
+  .kpi{grid-template-columns:1fr 1.6fr}
+  .kpi>div:nth-child(3){grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}
+  .mod,.co{grid-template-columns:minmax(0,1fr);gap:48px}
+}
+@media (max-width:760px){
+  body{font-size:16.5px}
+  .wrap{padding:0 20px}
+  .who,.facts,.read,.guard,.reads,.fg,.twocol{grid-template-columns:minmax(0,1fr)}
+  .who{gap:32px}
+  .pane{grid-template-columns:minmax(0,1fr);padding:22px 18px 24px}
+  .line{margin-left:0;width:100%;text-align:left}
+  .row{grid-template-columns:100px minmax(0,1fr);gap:10px;align-items:start;padding:3px 0}
+  .row .nm{line-height:18px}
+  .row .trk{flex-wrap:wrap;gap:3px 10px;align-items:center}
+  .row .run{width:calc((100% - 74px)*var(--w))}
+  .row .x{width:100%}
+  .arm{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:560px){
+  .bar nav a.wide{display:none}
+  .bar .wrap{gap:8px}
+  .bar nav{gap:0;margin-right:-7px}
+  .bar nav a{font-size:14px;padding:12px 7px}
+  .btns .btn{flex:1 1 auto}
+  .btns .go{flex-basis:100%}
+  .kpi{grid-template-columns:minmax(0,1fr)}
+  .kpi>div{padding:22px 20px}
+  .kpi>div+div{border-left:0;border-top:1px solid var(--line)}
+  .kpi>div:first-child{border-bottom:0}
+  .lane{grid-template-columns:104px minmax(0,1fr) 56px;gap:9px;font-size:14px}
+  .note{display:block;padding:15px 18px}
+  .note .tag{display:table;margin-bottom:8px}
+  .ctl{padding:16px 14px}
+  .ctl .btn{flex:1 1 30%;min-width:0;padding:9px 10px}
+  .ctl .btn.go{flex-basis:100%}
+  .strip{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:14px}
+  .ver{padding:9px 8px;font-size:12.5px}
+  .ver .vp{font-size:11.5px}
+  .ver .vs,.ver .vt{font-size:12px}
+  .ver .vv{font-size:12px}
+  .cells{gap:1px}
+  .end{grid-template-columns:1fr 1fr;padding:20px 18px 22px}
+  .rules,.walls{grid-template-columns:minmax(0,1fr)}
+  .rules{gap:22px}
+  .two>div{padding:20px 16px}
+  .two .big{font-size:34px}
+  .two p{font-size:15.5px;align-items:baseline}
+  .eps,.cost{padding:20px 16px}
+  .supt{padding:4px 16px 6px}
+  .eps i{width:16px;height:16px}
+  .cost{grid-template-columns:1fr 1fr}
+  .sup h2{display:block}
+  .sup h2 .mk{margin-right:14px;width:16px;height:16px}
+  .jobs div{grid-template-columns:minmax(0,1fr);gap:4px}
+}
+@media print{.bar{position:static}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="#product"><i class="mk policy" aria-hidden="true"></i>CaaP</a>
+    <nav aria-label="Main">
+      <a class="wide" href="#product">Product</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#proof">Proof</a>
+      <a class="wide" href="#replay">Replay</a>
+      <a href="#safety">Safety</a>
+      <a href="slides.html">Slides</a>
+      <a href="https://github.com/rokbenko/caap" data-repo="">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- 1 hero: privacy and ownership -->
+<section class="hero" id="product" aria-labelledby="h-hero">
+  <div class="wrap">
+    <h1 id="h-hero"><span>Written by a model you can own.</span> <span>Run with no model at all.</span></h1>
+    <p class="lede">CaaP turns one sentence into one tested Python file for a robot arm. The author is Nemotron 3.5 Super VL, an open-weights model. When the robot goes to work, the file runs alone, with no model and no network.</p>
+    <p class="lede2"><i class="mk sup" aria-hidden="true"></i>If the file gets stuck, the same open model takes over where the arm stopped, says what went wrong and tries to finish the job.</p>
+    <div class="btns">
+      <a class="btn go" href="#replay" id="hero-replay">Replay a real run</a>
+      <a class="btn" href="slides.html">See the slides</a>
+      <a class="btn" href="https://github.com/rokbenko/caap" data-repo="">Code on GitHub</a>
+    </div>
+
+    <div class="kpi" id="kpi" hidden></div>
+    <div class="note" id="note">
+      <span class="tag" data-when="sim">Simulation</span>
+      <p data-when="sim">All numbers on this page are from simulation, with one task and one run per row. The first trials on the physical arm are running today. <a data-repo="/tree/main/results/simulation" href="https://github.com/rokbenko/caap/tree/main/results/simulation">Every run is in the repository.</a></p>
+      <span class="tag" data-when="real" hidden>Physical arm</span>
+      <p data-when="real" hidden><b data-real="score"></b> trials on the physical arm succeeded. All other numbers on this page are from simulation, with one task and one run per row. <a data-repo="/tree/main/results/simulation" href="https://github.com/rokbenko/caap/tree/main/results/simulation">Every run is in the repository.</a></p>
+    </div>
+    <noscript><p class="note">This page reads its numbers with JavaScript. Without it you can read the same results in the README on GitHub.</p></noscript>
+    <figure class="film" id="film-top" hidden></figure>
+  </div>
+</section>
+
+<!-- 2 what leaves the building -->
+<section id="privacy" aria-labelledby="h-privacy">
+  <div class="wrap">
+    <h2 id="h-privacy">What leaves the building?</h2>
+    <p class="sub">This summer I talked to 30 businesses about AI. Every one of them asked me about privacy. They are not alone. <a href="https://www.bitkom.org/Presse/Presseinformation/Erstmals-nutzt-Mehrheit-Unternehmen-KI">Two out of three German companies that use AI</a> name data protection as an obstacle, more than any other reason (Bitkom, September 2026).</p>
+    <p class="sub">A robot that a hosted model steers live sends a camera picture out on every turn. CaaP uses the model twice: while the file is written, and when the file gets stuck. <b>While the robot works, the file calls no model and opens no network connection.</b></p>
+    <div class="scroll" tabindex="0" role="region" aria-label="What leaves the building, in three setups">
+      <table class="t-cmp t-leave">
+        <thead><tr><th scope="col"><span class="vh">When</span></th><th scope="col">Live agent on a closed API</th><th scope="col">CaaP, Nemotron on Token Factory</th><th scope="col">CaaP, Nemotron on your own server</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">While the program is written</th><td>no program exists in advance</td><td>the task, test results and pictures</td><td>nothing</td></tr>
+          <tr class="hl"><th scope="row">While the robot works</th><td>a camera picture on every turn</td><td><b>nothing</b></td><td><b>nothing</b></td></tr>
+          <tr><th scope="row">When it gets stuck</th><td>a camera picture on every turn</td><td>the file, the log and a picture</td><td>nothing</td></tr>
+          <tr class="ran"><th scope="row">What I ran today</th><td>simulation</td><td>simulation</td><td>the whole loop with every outside connection blocked and a stand-in model</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="twocol">
+      <p><b>Token Factory is the fast start:</b> one key, and writing a policy cost between <span class="n" data-n="write-lo">$0.02</span> and <span class="n" data-n="write-hi">$0.10</span>. <b>Your own server is the same open weights later.</b> One line in the settings, <code>CAAP_ONLY_MODEL=nemotron_super_vl_local</code>, points every role at your server and refuses every other endpoint.</p>
+      <p>The whole loop works with no connection to the outside. I tested it with every outside connection blocked and a small stand-in model on the same machine. The model itself ran on Nebius Token Factory today, so my own test data did leave the building. Yours does not have to. The same open weights can run on your own server.</p>
+    </div>
+    <p class="small" style="margin-top:20px">Claude and the frontier GPT models cannot be downloaded, so every prompt and every camera image goes to the provider or to a cloud that hosts the model. Nemotron 3.5 Super VL is an open-weights model: anyone can download it, change it and use it commercially. NVIDIA lists one RTX PRO 6000 or one H200 as enough for the 4-bit version, in its <a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4">model card</a>. I have not hosted it myself yet.</p>
+  </div>
+</section>
+
+<!-- 3 the open model reaches the closed one -->
+<section id="proof" aria-labelledby="h-proof">
+  <div class="wrap">
+    <h2 id="h-proof" style="max-width:none"><span class="ln">As a pilot the open model loses.</span> <span class="ln">As an author it draws level.</span></h2>
+    <p class="sub">Steering the arm live, Claude Sonnet 5.5 is clearly better than Nemotron 3.5 Super VL. Inside CaaP the model has a different job. It writes a file, a simulator tests it on ten random placements, and the model reads what failed. With that loop both models wrote a file that scores <span data-n="held">45 of 50</span> on placements no loop has seen. One run each, one task. <b>On this task, choosing the model you can host cost no quality.</b></p>
+    <div class="scroll" tabindex="0" role="region" aria-label="The open model and the closed model, as pilot and as author" id="duel-wrap" hidden>
+      <table class="t-cmp t-duel" id="duel">
+        <thead><tr><th scope="col"><span class="vh">Job of the model</span></th><th scope="col" id="duel-n">Nemotron 3.5 Super VL, open weights</th><th scope="col" id="duel-c">Claude Sonnet 5.5, closed</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="small" style="margin-top:20px">And when the file gets stuck, the same open model takes over where the arm stopped. On fifty new placements the cheapest file, written with reasoning off, finished <span data-n="sup-alone">41 of 50</span> alone and <span data-n="sup-with">49 of 50</span> with the supervisor. A rescue never counts as a success of the file.</p>
+    <p class="small" style="margin-top:10px">It is one run each. Without the example in the prompt Claude is ahead again, as the notes under the next section say.</p>
+
+    <div id="held-wrap" hidden>
+      <h3 class="h3gap">Does it hold on placements the loop never saw?</h3>
+      <p class="small" style="margin-top:8px">The loop works with ten placements. So I ran every file on fifty new ones.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Results on new placements">
+        <table class="t-held" id="held">
+          <thead><tr><th scope="col">Policy</th><th scope="col">The ten placements<br>of the loop</th><th scope="col">Fifty new<br>placements</th><th scope="col" class="r">Median time on<br>the new ones</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 the robot stops waiting -->
+<section id="results" aria-labelledby="h-results">
+  <div class="wrap">
+    <h2 id="h-results">The robot stops waiting.</h2>
+    <p class="sub">A live agent steers the arm turn by turn, and the robot waits while the model thinks. The file has nothing to wait for. <b id="x-line">The same model, used both ways: <span data-n="x">4.3</span> times faster.</b></p>
+    <p class="sub">The live agent gets the same skills, the same motion checks and a fresh camera picture on every turn. One task: pick up a 3 cm cube and put it in a 12 cm bowl, at half speed. Simulated, unless it says physical arm.</p>
+
+    <div class="arm" id="real-block" hidden></div>
+
+    <div class="scroll" tabindex="0" role="region" aria-label="The same model, used both ways" id="both-wrap" hidden>
+      <table class="t-both" id="both">
+        <caption>The same model, used both ways</caption>
+        <thead><tr>
+          <th scope="col">Model</th><th scope="col">Who decides at run time</th><th scope="col" class="r">Success</th><th scope="col" class="r">Seconds per<br>successful episode</th><th scope="col" class="r">LLM calls<br>per episode</th><th scope="col" class="r">LLM cost<br>per episode</th><th scope="col" class="r">One-time cost<br>of writing</th>
+        </tr></thead>
+      </table>
+    </div>
+    <p class="small" id="payback" style="margin-top:20px" hidden></p>
+
+    <div class="chart" id="chart" hidden><h3>Seconds per successful episode. Shorter is better.</h3></div>
+    <figure class="film" id="film-agent" hidden></figure>
+
+    <h3 class="h3gap">How to read these numbers</h3>
+    <ul class="read">
+      <li><b>One run per row.</b> A model writes something different every time. A second run gives different numbers.</li>
+      <li data-when="sim"><b>Simulation only.</b> There is no result from the physical arm yet. Expect the simulator to be wrong about friction, delay and light.</li>
+      <li data-when="real" hidden><b>Mostly simulation.</b> Only the block with the physical arm comes from the physical arm. Expect the simulator to be wrong about friction, delay and light.</li>
+      <li><b>Ten placements are few.</b> A file can score well on them and worse on new ones. That is what the table of fifty new placements is for.</li>
+      <li><b>The prompt contains an example.</b> It shows the file format with a simple try at this same task. The example alone does not pass the gate, and it has its own row in that table. The live agent gets no example.</li>
+      <li><b>Without that example the open model does not pass every time.</b> I replaced it with an example for a different task. Claude Sonnet 5.5 passed in its one attempt. Nemotron with reasoning off passed in 2 of 3 attempts. Nemotron with default reasoning gave up after 12 versions.</li>
+      <li><b>The clock of the live agent includes its thinking.</b> The time of the policy is motion only, because there is nothing else.</li>
+    </ul>
+    <p class="cmd">caap report --md --json-report</p>
+  </div>
+</section>
+
+<!-- 5 how it works -->
+<section id="how" aria-labelledby="h-how">
+  <div class="wrap">
+    <h2 id="h-how">One sentence in. One Python file out.</h2>
+    <p class="sub" id="task" hidden>The sentence in this build: <q></q></p>
+    <ol class="flow">
+      <li><p class="by"><i class="mk model" aria-hidden="true"></i>The model</p><h3><span>1</span>Write</h3><p class="t">Nemotron writes one Python file. The file can only call 18 robot skills.</p></li>
+      <li><p class="by"><i class="mk check" aria-hidden="true"></i>The simulator</p><h3><span>2</span>Simulate</h3><p class="t">Ten random cube placements, with a noisy camera and slow servos. Nine must work.</p></li>
+      <li><p class="by"><i class="mk person" aria-hidden="true"></i>A person</p><h3><span>3</span>Test on the arm</h3><p class="t">A person resets the cube, presses a key, watches the arm and says yes or no.</p></li>
+      <li><p class="by"><i class="mk model" aria-hidden="true"></i>The model</p><h3><span>4</span>Speed up</h3><p class="t">The model shortens the motion. A faster file only counts if it is as reliable.</p></li>
+      <li class="out"><p class="by"><i class="mk policy" aria-hidden="true"></i>policy_final.py</p><h3>Runs alone</h3><p class="t">No model, no network and no token bill. A person can read every line.</p></li>
+    </ol>
+    <div class="loop"><p>What failed goes back to the model, with times, refusals and pictures.</p></div>
+    <p class="small after" data-when="sim">The runs on this page were made in simulation, so they used steps 1, 2 and 4. Step 3 is built, and its first trials are running today.</p>
+  </div>
+</section>
+
+<!-- 6 replay -->
+<section id="replay" aria-labelledby="h-replay">
+  <div class="wrap">
+    <h2 id="h-replay">Replay a real run</h2>
+    <p class="sub"><span id="replay-who"></span> Each card is one version of the file. The simulator tried it on ten placements and told the model what failed.</p>
+    <div class="player" id="player" hidden>
+      <div class="ctl">
+        <button type="button" class="btn go" id="b-play">Play</button>
+        <button type="button" class="btn" id="b-next">Next version</button>
+        <button type="button" class="btn" id="b-all">Show all</button>
+        <p class="line" id="line" role="status"></p>
+      </div>
+      <ol class="strip" id="strip"></ol>
+      <div class="stage" id="stage"></div>
+      <div class="end wait" id="end"></div>
+    </div>
+
+    <h3 class="h3gap">What came out of it</h3>
+    <div class="filerow">
+      <figure class="file">
+        <figcaption><i class="mk policy" aria-hidden="true"></i>policy_final.py <a data-repo="/blob/main/results/simulation/nemotron-reasoning-off/20261202-120222-pick_place_bowl/policy_final.py" href="https://github.com/rokbenko/caap/blob/main/results/simulation/nemotron-reasoning-off/20261202-120222-pick_place_bowl/policy_final.py">Read the whole file on GitHub</a></figcaption>
+<pre tabindex="0" role="region" aria-label="Part of policy_final.py"><code><span class="k">def</span> run(s):
+    <span class="c">...</span>
+    s.mark(<span class="s">"grasp"</span>)
+    <span class="k">if not</span> plan_and_execute(s, [(x, y, PARAMS[<span class="s">"grasp_z"</span>], yaw, PARAMS[<span class="s">"t_descend"</span>], 0)]):
+        <span class="k">return</span> <span class="s">"failed: descent refused"</span>
+    s.close_gripper(PARAMS[<span class="s">"grip_force"</span>])
+    <span class="k">if not</span> s.is_holding():
+        <span class="k">return</span> <span class="s">"failed: the gripper closed on nothing"</span>
+
+    s.mark(<span class="s">"lift"</span>)
+    <span class="k">if not</span> plan_and_execute(s, [(x, y, PARAMS[<span class="s">"lift_z"</span>], yaw, PARAMS[<span class="s">"t_lift"</span>], 1)]):
+        <span class="k">return</span> <span class="s">"failed: lift refused"</span>
+    <span class="c">...</span></code></pre>
+      </figure>
+      <ul class="reads">
+        <li><h3>You can read it before it runs</h3><p>One Python file. A person can read it, diff it and approve it before a motor moves.</p></li>
+        <li><h3>It asks before it moves</h3><p>Every motion is a question first. Nothing moves until the answer is yes.</p></li>
+        <li><h3>Its numbers live in one place</h3><p>Heights, times and grip force sit in <code>PARAMS</code>. The model can change a number and leave the logic alone.</p></li>
+        <li><h3>It knows when it failed</h3><p>If the gripper is empty, the file stops and says so in plain words.</p></li>
+      </ul>
+    </div>
+    <figure class="film" id="film-sim" hidden></figure>
+  </div>
+</section>
+
+<!-- 7 supervisor -->
+<section class="sup" id="supervisor" aria-labelledby="h-sup">
+  <div class="wrap">
+    <h2 id="h-sup"><i class="mk sup" aria-hidden="true"></i><span><span class="ln">It does not improvise.</span> <span class="ln">It stops, says why, and a supervisor takes over.</span></span></h2>
+    <div class="supg">
+      <div>
+        <p style="color:var(--text);font-size:19px">Sooner or later a frozen file meets something its author never saw. The gripper closes on nothing. The code crashes. The clock runs out. Or it says done and the bowl is empty.</p>
+        <p>Then a supervisor takes over the same episode, right where the arm stopped. By default it is the same open model, Nemotron 3.5 Super VL. It reads the file, the reason, the log and a fresh camera picture. It says in one sentence what went wrong.</p>
+        <p>After that it writes a few lines of code at a time and looks at the result, until the task is done or its 8 turns or 3 minutes are over. Then the arm holds and a person decides.</p>
+      </div>
+      <figure>
+        <img src="img/rescue.svg" width="1218" height="611" alt="Terminal output of one real takeover in simulation. The policy says: failed, the gripper closed on nothing. Nemotron 3.5 Super VL takes over, works for four turns and finishes the task. Its diagnosis: the policy missed the cube by a few millimetres and gave up instead of looking again.">
+        <figcaption>One real takeover in simulation, as the terminal showed it.</figcaption>
+      </figure>
+    </div>
+    <figure class="film" id="film-rescue" hidden></figure>
+
+    <div class="score" id="sup-score" hidden></div>
+    <p class="small" id="sup-words" style="margin-top:18px" hidden></p>
+
+    <ul class="rules">
+      <li><b>A rescue never counts as a success of the file</b>The score of the file is what it did alone. The rescue is reported next to it.</li>
+      <li><b>The environment decides</b>The supervisor cannot grade itself. The task is done when the cube is in the bowl.</li>
+      <li><b>On the real arm, a person presses a key first</b>Every takeover needs its own key press. After an emergency stop nobody continues.</li>
+      <li><b>Anything can take this job</b>Plug in another model, or a VLA (a vision-language-action model). I have not tried a VLA yet.</li>
+    </ul>
+
+    <div id="sup-take" hidden>
+      <h3 class="h3gap">Every takeover, with the diagnosis of the model</h3>
+      <div class="scroll" tabindex="0" role="region" aria-label="Every takeover">
+        <table class="t-take" id="take">
+          <thead><tr><th scope="col">Placement</th><th scope="col">What the policy said</th><th scope="col">What the supervisor says went wrong</th><th scope="col" class="r">Turns</th><th scope="col" class="r">Time</th><th scope="col" class="r">Cost</th><th scope="col">Result</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="cmd" id="sup-cmd" hidden></p>
+    </div>
+  </div>
+</section>
+
+<!-- 8 safety -->
+<section id="safety" aria-labelledby="h-safety">
+  <div class="wrap">
+    <h2 id="h-safety">Six walls before a motor moves</h2>
+    <p class="sub">Code from a language model is untrusted input, whoever made the model.</p>
+    <div class="gate"><span class="in">Text from the model</span><span>The arm</span></div>
+    <ol class="walls">
+      <li><b>Allow-list</b>Only known names. No endless loops. No imports but math.</li>
+      <li><b>Own process</b>No files, no network, no API keys, and a hard time limit.</li>
+      <li><b>18 skills</b>Nothing else can be called.</li>
+      <li><b>Motion check</b>Every motion is checked before it starts, or refused with a reason.</li>
+      <li><b>Simulation gate</b>A file that never passed the simulator is refused.</li>
+      <li><b>Safety layer</b>Joint limits, step limits and watchdogs, on every control tick.</li>
+    </ol>
+    <div class="guard">
+      <div><h3><i class="mk person" aria-hidden="true"></i>A person at the arm</h3><p>No policy runs on the arm without a person. Every real trial waits for its own key press, and no flag skips it. The person also gives the verdict.</p></div>
+      <div><h3>An emergency stop that holds</h3><p>Esc or Space stops the motion and keeps the arm stiff, so it never drops what it holds. The power switch stays the real emergency stop.</p></div>
+      <div><h3><i class="mk sup" aria-hidden="true"></i>The supervisor skips wall 5</h3><p>Its code is written on the spot and has never seen the simulator. So a person stands in for that wall, and the arm moves at half speed at most.</p></div>
+    </div>
+    <p class="small" style="margin-top:32px">I attacked the sandbox on purpose. <a data-repo="/blob/main/tests/test_sandbox_redteam.py" href="https://github.com/rokbenko/caap/blob/main/tests/test_sandbox_redteam.py">The test file</a> holds 165 tests, most of them attempts to escape, to flood or to lie to the host process. Failures are kept. Every run writes its events, its episodes and the price of every model call.</p>
+  </div>
+</section>
+
+<!-- 9 models and Token Factory -->
+<section id="models" aria-labelledby="h-models">
+  <div class="wrap">
+    <h2 id="h-models">One open model, four jobs</h2>
+    <p class="sub"><b>Nemotron 3.5 Super VL</b> has open weights and reads camera pictures. Today it ran on <b>Nebius Token Factory</b>.</p>
+    <div class="mod">
+      <div>
+        <dl class="jobs">
+          <div><dt><i class="mk model" aria-hidden="true"></i>Author</dt><dd>Writes the policy and repairs it from simulator feedback and a picture.</dd></div>
+          <div><dt><i class="mk sup" aria-hidden="true"></i>Supervisor</dt><dd>Finishes an episode the policy could not finish, and says why it failed.</dd></div>
+          <div><dt><i class="mk agent" aria-hidden="true"></i>Live agent</dt><dd>Steers the arm turn by turn. This is the baseline, for comparison only.</dd></div>
+          <div><dt><i class="mk model" aria-hidden="true"></i>Judge</dt><dd>Looks at the photos of a real trial and gives an opinion. The person decides. No published run has used this job yet.</dd></div>
+        </dl>
+        <div class="price" id="price" hidden></div>
+        <p class="small">Token Factory is the fast start: one key and one OpenAI-compatible endpoint. CaaP talks to any such endpoint, so the same open weights can run on a company's own server later. I have not run the real model there yet.</p>
+        <p class="small">Claude Sonnet 5.5, a closed model, is here for comparison only. It is never the default.</p>
+      </div>
+      <div id="dial-wrap" hidden>
+        <table class="t-dial" id="dial">
+          <caption>Reasoning is a dial</caption>
+          <thead><tr><th scope="col">Nemotron 3.5 Super VL</th><th scope="col" class="r">Reasoning off</th><th scope="col" class="r">Default reasoning</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="small" id="dial-text" hidden>As an author, the model was faster and cheaper without reasoning, and both files passed the gate. As a live agent it was the other way round. It needed the thinking.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 10 company -->
+<section id="company" aria-labelledby="h-co">
+  <div class="wrap">
+    <h2 id="h-co">Why this could be a company</h2>
+    <div class="co">
+      <div>
+        <p class="lead">Every robot cell needs a program that someone can read, approve and keep inside the building. Today the way to keep pictures inside is to keep the model out and program every cell by hand, for every new part or layout.</p>
+        <dl>
+          <div><dt>Customer <span class="tag hyp">Hypothesis, not validated</span></dt><dd>The company that runs the robot cell, or the integrator who builds it. First of all where pictures of the work cell must not leave the building.</dd></div>
+          <div><dt>Price <span class="tag hyp">Hypothesis, not validated</span></dt><dd>A licence per robot cell, for a program the company owns. I have not tested whether anyone would pay.</dd></div>
+          <div><dt>What I do know</dt><dd>All 30 businesses I talked to this summer asked about privacy.</dd></div>
+        </dl>
+      </div>
+      <div class="next">
+        <h3>What comes next</h3>
+        <ul>
+          <li>The same comparison on the physical arm, with the failures next to the successes.</li>
+          <li>Nemotron with its real weights on a server I own.</li>
+          <li>A second task, to see how much of the loop carries over.</li>
+          <li>A stricter gate with more placements.</li>
+          <li>The diagnosis of the supervisor as feedback for the next version, so the same rescue is never needed twice.</li>
+          <li>Three pilot cells, to test the two guesses on the left.</li>
+        </ul>
+      </div>
+    </div>
+    <div id="facts-wrap" hidden>
+      <h3 class="h3gap">Three numbers from outside, with their sources</h3>
+      <ul class="facts" id="facts"></ul>
+    </div>
+  </div>
+</section>
+
+<!-- 11 limits -->
+<section id="limits" aria-labelledby="h-limits">
+  <div class="wrap">
+    <h2 id="h-limits">What it cannot do yet</h2>
+    <ul class="read" style="margin-top:32px">
+      <li data-when="sim"><b>Simulation only.</b> The physical arm is still ahead of me. Its first trials are running today.</li>
+      <li data-when="real" hidden><b>Only a few real trials.</b> Everything else on this page is simulation.</li>
+      <li><b>One task.</b> One cube and one bowl in a known place. I claim nothing beyond it.</li>
+      <li><b>Not on a server of my own yet.</b> Nobody has run CaaP with the real Nemotron weights on a company's own server. The switch is tested with a stand-in model.</li>
+      <li><b>The open model needs the example.</b> Without the task example in the prompt, Nemotron does not find a policy every time.</li>
+      <li><b>The camera looks once.</b> It rides on the arm and measures the cube once from above, so an error of about 5 mm remains.</li>
+      <li><b>A simulated grasp is a geometric test.</b> It is not a contact simulation.</li>
+      <li><b>A file cannot rethink.</b> It cannot change its plan in the middle of an episode. The supervisor can, and it fails too.</li>
+      <li><b>CaaP writes the program, not the skills.</b> A file is only as good as the 18 skills it calls.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 12 call to action -->
+<section id="cta" aria-labelledby="h-cta">
+  <div class="wrap">
+    <div class="cta">
+      <h2 id="h-cta">Read the file. Check the numbers. Bring a robot cell.</h2>
+      <p class="sub">Every number on this page comes from a run you can open. I am looking for three pilot cells where pictures must not leave the building.</p>
+      <div class="btns">
+        <a class="btn go" data-repo="/tree/main/results/simulation" href="https://github.com/rokbenko/caap/tree/main/results/simulation">See the runs behind every number</a>
+        <a class="btn" href="slides.html">Read the slides</a>
+        <a class="btn" href="https://github.com/rokbenko/caap" data-repo="">Get the code</a>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- 13 footer -->
+<footer>
+  <div class="wrap fg">
+    <div>
+      <h2>Standing on other people's ideas</h2>
+      <ul>
+        <li><a href="https://arxiv.org/abs/2209.07753">Code as Policies</a>, Liang et al., 2022. A language model can write the policy as a program.</li>
+        <li><a href="https://arxiv.org/abs/2611.09892">Apple AMP1</a>, 2026. Timed waypoints that are checked or refused, smooth timing, pictures for the model and a notes file. These are ideas from the paper. No Apple code is included.</li>
+        <li><a href="https://pokeandwiggle.com/blog/agentic-robotics">Poke &amp; Wiggle</a>, 2026. Practise in simulation, then ask for a few real trials.</li>
+        <li><a href="https://github.com/huggingface/lerobot">LeRobot</a> drives the arm. <a href="https://github.com/google-deepmind/mujoco_menagerie">MuJoCo Menagerie</a> provides the simulated arm. My own <a href="https://github.com/rokbenko/quackd">quackd</a> adapter existed before the hackathon and is used as a dependency.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>How it was built</h2>
+      <p>Claude Code was the developer tool that wrote the repository, this page and the slides.</p>
+      <p>Built at <a href="https://builderbase.com/event/accel-ai-innovate-berlin">Accel AI Innovate: Berlin</a> on 2 December 2026.</p>
+      <p>The code of CaaP is under the <a data-repo="/blob/main/LICENSE" href="https://github.com/rokbenko/caap/blob/main/LICENSE">Apache 2.0</a> licence.</p>
+      <p id="built" hidden></p>
+    </div>
+  </div>
+</footer>
+
+<script src="data.js"></script>
+<script>
+(() => {
+"use strict";
+const D = window.CAAP || {}, RUNS = D.runs || {};
+const $ = id => document.getElementById(id);
+const num = x => typeof x === "number" && Number.isFinite(x);
+const NB = "\u00a0";
+
+/* Every formatter returns null for missing data, and the caller then shows nothing. */
+const secs = x => num(x) ? x.toFixed(1) + NB + "s" : null;
+const mins = x => num(x) && x > 0 ? x.toFixed(1) + NB + "min" : null;
+const of = (a, b) => num(a) && num(b) && b > 0 ? a + " of " + b : null;
+const usd = x => {
+  if (!num(x)) return null;
+  if (x === 0) return "$0";
+  if (x >= 0.0995) return "$" + x.toFixed(2);
+  if (x >= 0.00995) return "$" + x.toFixed(3);
+  return "$" + x.toFixed(Math.min(8, 1 - Math.floor(Math.log10(x))));
+};
+const kilo = x => !num(x) ? null : x < 1000 ? String(Math.round(x)) : (x / 1000).toFixed(1) + "k";
+const few = x => !num(x) ? null : Number.isInteger(x) ? String(x) : x.toFixed(1);
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+/* Words of the model stay as they are. Only semicolons and long dashes become full stops and commas. */
+const tidy = t => String(t == null ? "" : t).replace(/\s*\u2014\s*/g, ", ").replace(/;\s*$/, ".")
+  .replace(/;\s+(\S+)/g, (m, w) => ". " + (/[(_]|\.\w/.test(w) ? w : cap(w)));
+const day = iso => {
+  const m = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d:\d\d))?/.exec(iso || "");
+  if (!m) return null;
+  const months = "January February March April May June July August September October November December".split(" ");
+  return { date: +m[3] + " " + months[+m[2] - 1] + " " + m[1], time: m[4] || null };
+};
+
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const k in attrs || {}) if (attrs[k] != null && attrs[k] !== false) k === "style" ? n.style.cssText = attrs[k] : n.setAttribute(k, attrs[k]);
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c);
+  return n;
+}
+const mark = kind => el("i", { class: "mk " + kind, "aria-hidden": "true" });
+const show = id => { $(id).hidden = false; };
+/* One broken block must never take the rest of the page with it. */
+const block = fn => { try { fn(); } catch (e) { console.warn("CaaP page: a block was left out.", e); } };
+
+const repo = typeof D.repo === "string" ? D.repo : "https://github.com/rokbenko/caap";
+document.querySelectorAll("[data-repo]").forEach(a => { a.href = repo + a.dataset.repo; });
+document.querySelectorAll('a[href^="http"]').forEach(a => { a.target = "_blank"; a.rel = "noopener"; });
+
+const coder = run => ((run && run.task && run.task.coder) || "").split(" via ")[0].replace(/\s*\(.*\)$/, "") || null;
+const REAL = D.real && D.real.policy && num(D.real.policy.real_success) && D.real.policy.real_total > 0 ? D.real : null;
+
+/* ---- simulation only, or with the physical arm ---- */
+block(() => {
+  document.querySelectorAll("[data-when]").forEach(n => { n.hidden = (n.dataset.when === "real") !== !!REAL; });
+  if (REAL) document.querySelectorAll("[data-real=score]").forEach(n => { n.textContent = of(REAL.policy.real_success, REAL.policy.real_total); });
+});
+
+/* ---- hero: three proof tiles ---- */
+const cents = x => num(x) ? "$" + x.toFixed(2) : null;
+const heldOf = key => { const h = (D.heldout || []).find(r => r && r.policy === key); return h && /^\d+ of \d+$/.test(h.heldout || "") ? h.heldout : null; };
+const HELD_N = heldOf("nemotron-default-reasoning"), HELD_C = heldOf("claude-sonnet-5.5");
+block(() => {
+  const r = RUNS.nemotron, a = r && r.agent, p = r && r.policy, box = $("kpi");
+  const sm = t => el("small", {}, t);
+  const tile = (value, label, extra) => box.append(el("div", {}, el("p", { class: "big" }, value), el("p", { class: "l" }, label), extra));
+  if (p && p.llm_calls === 0) tile("0", "model calls while the robot works. No network, no token bill, nothing to send.");
+  if (HELD_N && HELD_C) {
+    const part = (t, lead) => { const m = /^(\d+) (of \d+)$/.exec(t); return el("span", { class: "nw" }, lead, m[1], sm(NB + m[2])); };
+    const same = HELD_N === HELD_C;
+    tile([part(HELD_N, ""), " ", part(HELD_C, same ? "=" + NB : "and" + NB)], same
+      ? "On fifty new placements the file written by open Nemotron scores the same as the file written by closed Claude Sonnet 5.5."
+      : "On fifty new placements: the file written by open Nemotron, and the file written by closed Claude Sonnet 5.5.");
+  }
+  const x = r && r.compare && r.compare.speedup;
+  if (a && p && num(x) && x > 1 && num(a.median_wall_s) && num(p.median_time_s)) {
+    const top = Math.max(a.median_wall_s, p.median_time_s);
+    const lane = (kind, name, s, parts) => el("div", { class: "lane" },
+      el("span", { class: "nm" }, mark(kind), name),
+      el("span", { class: "run", style: `width:${(s / top * 100).toFixed(2)}%;--t:${Math.round(s * 34)}ms` }, parts),
+      el("span", { class: "v" }, secs(s)));
+    tile([x.toFixed(1), sm(NB + "times faster")], `${secs(p.median_time_s)} per cube instead of ${secs(a.median_wall_s)}, against the same model steering live.`,
+      el("div", { class: "race" },
+        lane("agent", "Live agent", a.median_wall_s, agentParts(a)),
+        lane("policy", "The file", p.median_time_s, [el("i", { class: "f-policy", style: "flex:1" })])));
+  }
+  box.hidden = !box.children.length;
+});
+/* The striped part of a live agent bar is the time the arm waits for the model. */
+function agentParts(a) {
+  if (!num(a.median_llm_s) || !num(a.median_motion_s)) return [el("i", { class: "f-move", style: "flex:1" })];
+  return [el("i", { class: "f-wait", style: `flex:${a.median_llm_s}` }), el("i", { class: "f-move", style: `flex:${a.median_motion_s}` })];
+}
+
+/* ---- facts ---- */
+block(() => {
+  const list = ["shah", "ifr", "amp1"].map(k => (D.facts || {})[k]).filter(f => f && f.value && f.url);
+  for (const f of list) $("facts").append(el("li", {}, el("p", { class: "fv", style: "margin:0" }, f.value), el("p", {}, f.text),
+    el("a", { href: f.url, target: "_blank", rel: "noopener" }, f.source)));
+  $("facts-wrap").hidden = !list.length;
+});
+
+/* ---- open against closed ---- */
+block(() => {
+  const n = RUNS.nemotron, c = RUNS.claude;
+  if (!n || !c || !n.policy || !c.policy) return;
+  const pilot = r => { const a = r.agent, t = a && of(a.successes, a.episodes); return t ? t + (secs(a.median_wall_s) ? `, ${secs(a.median_wall_s)} per success` : "") : null; };
+  const wrote = r => { const y = r.synthesis || {}; return num(y.minutes) && y.minutes > 0 && y.usd > 0 ? `${y.minutes.toFixed(1)} minutes and ${cents(y.usd)}` : null; };
+  const rows = [["As the pilot, steering live", pilot(n), pilot(c)],
+    ["As the author, the ten placements of the loop", of(n.policy.sim_success, n.policy.sim_total), of(c.policy.sim_success, c.policy.sim_total)],
+    ["As the author, fifty new placements", HELD_N, HELD_C, true],
+    ["Writing the file", wrote(n), wrote(c)],
+    ["Model calls while the file runs", few(n.policy.llm_calls), few(c.policy.llm_calls)]];
+  let any = false;
+  for (const [label, x, y, hl] of rows) if (x && y) {
+    $("duel").tBodies[0].append(el("tr", { class: hl ? "hl" : null }, el("th", { scope: "row" }, label), el("td", { class: "n" }, x), el("td", { class: "n" }, y)));
+    any = true;
+  }
+  if (coder(n)) $("duel-n").textContent = coder(n) + ", open weights";
+  if (coder(c)) $("duel-c").textContent = coder(c) + ", closed";
+  if (any) show("duel-wrap");
+});
+
+/* ---- measured numbers inside sentences ---- */
+block(() => {
+  const set = (k, v) => { if (v) document.querySelectorAll(`[data-n="${k}"]`).forEach(n => { n.textContent = v; }); };
+  const paid = [RUNS.nemotron, RUNS.nemotron_off].map(r => r && r.synthesis && r.synthesis.usd).filter(x => num(x) && x > 0);
+  if (paid.length === 2) { set("write-lo", cents(Math.min(...paid))); set("write-hi", cents(Math.max(...paid))); }
+  const s = D.supervisor;
+  if (s && s.episodes > 0) { set("sup-alone", of(s.policy_success, s.episodes)); set("sup-with", of(s.with_supervisor, s.episodes)); }
+  if (HELD_N && HELD_N === HELD_C) set("held", HELD_N);
+  const x = RUNS.nemotron && RUNS.nemotron.compare && RUNS.nemotron.compare.speedup;
+  if (num(x) && x > 1) set("x", x.toFixed(1)); else $("x-line").hidden = true;
+});
+
+block(() => {
+  const t = RUNS.nemotron && RUNS.nemotron.task && RUNS.nemotron.task.text;
+  if (t) { $("task").querySelector("q").textContent = t; show("task"); }
+});
+
+/* ---- replay ---- */
+const WHY = { too_fast: "too fast", joint_limit: "joint limit", unreachable: "out of reach", workspace: "outside the allowed box" };
+const refusals = r => Object.entries(r || {}).map(([k, n]) => {
+  const [why, step] = k.split("@");
+  return `${WHY[why] || why.replace(/_/g, " ")}${step != null ? " at step " + step : ""}, ${n === 1 ? "once" : n + " times"}`;
+});
+let startReplay = () => {};
+block(() => {
+  const run = RUNS.nemotron_off, syn = run && run.synthesis, vs = (syn && syn.versions) || [];
+  if (!vs.length) return;
+  const when = day(run.generated_at);
+  $("replay-who").textContent = `${coder(run) || "The model"} wrote this policy${when ? " on " + when.date : ""}, with reasoning off.`;
+
+  /* What happened to each version, worked out from its score. In the first phase the report has no verdict of
+     its own, so the gate decides: 9 of 10 or better. "best" is the version the loop builds on. */
+  let best = null, spent = 0;
+  const info = vs.map(v => {
+    const pass = v.sim_total > 0 && v.sim_success / v.sim_total >= 0.9 - 1e-9, before = best;
+    spent += num(v.usd) ? v.usd : 0;
+    let word, tone, text;
+    const better = pass && v.accepted !== false && (!best || v.sim_success > best.sim_success || (v.sim_success === best.sim_success && v.median_time_s < best.median_time_s));
+    if (better) {
+      best = v; word = "accepted"; tone = "ok";
+      text = !before ? "The first version that passed the gate of 9 of 10."
+        : v.sim_success > before.sim_success ? `More reliable than version ${before.version}.`
+        : `As reliable as version ${before.version} and ${secs(before.median_time_s - v.median_time_s)} faster.`;
+    } else if (v.accepted === false) {
+      word = "rejected"; tone = "no"; text = before ? `The loop went back to version ${before.version}.` : "The loop tried again.";
+    } else if (!pass) {
+      word = "failed"; tone = "no"; text = "Below the gate of 9 of 10. The model got the failures and tried again.";
+    } else {
+      word = "no gain"; tone = "so"; text = `Passed, but no better than version ${before.version}. The loop kept version ${before.version}.`;
+    }
+    return { v, word, tone, text, best, spent };
+  });
+
+  const tiles = info.map(({ v, word, tone }, i) => {
+    const b = el("button", { type: "button", class: "ver", "aria-pressed": "false", "aria-controls": "stage" },
+      el("span", { class: "vn" }, "v" + v.version), el("span", { class: "vp" }, v.phase),
+      el("span", { class: "cells", "aria-hidden": "true", style: `--c:${Math.min(v.sim_total, 10)}` },
+        Array.from({ length: v.sim_total }, (_, j) => el("i", { class: j < v.sim_success ? "y" : null }))),
+      el("span", { class: "vs" }, of(v.sim_success, v.sim_total)),
+      el("span", { class: "vt" }, secs(v.median_time_s) || "no time"),
+      el("span", { class: "vv " + tone }, word));
+    b.addEventListener("click", () => { stop(); pick(i); });
+    $("strip").append(el("li", {}, b));
+    return b;
+  });
+  const panes = info.map(({ v, word, tone, text }, i) => {
+    const ref = refusals(v.refusals);
+    const facts = [["Placements that worked", of(v.sim_success, v.sim_total)], ["Median time", secs(v.median_time_s) || "none, because nothing worked"],
+      ["Refused before it moved", ref.length ? ref.map((t, j) => [j ? el("br") : null, t]).flat() : "nothing"], ["Price of this version", usd(v.usd)]];
+    const p = el("div", { class: "pane" },
+      el("div", {},
+        el("h3", {}, "Version " + v.version, el("span", { class: "tag " + (tone === "ok" ? "good" : tone === "no" ? "bad" : "") }, word)),
+        el("p", { class: "vd" }, text),
+        el("dl", {}, facts.filter(f => f[1]).map(f => el("div", {}, el("dt", {}, f[0]), el("dd", {}, f[1]))))),
+      el("div", {}, el("h4", {}, i ? "What the model changed, in its own words" : "The plan of the model, in its own words"),
+        el("ul", {}, (v.changes || []).map(c => el("li", {}, tidy(c))))));
+    $("stage").append(p);
+    return p;
+  });
+
+  const big = (v, l) => v ? el("div", {}, el("b", {}, v), el("span", {}, l)) : null;
+  const pol = run.policy || {};
+  for (const n of [big(String(vs.length), "versions"), big(num(syn.minutes) && syn.minutes > 0 ? syn.minutes.toFixed(1) : null, "minutes"),
+    big(syn.llm_calls > 0 ? String(syn.llm_calls) : null, "model calls"), big(syn.usd > 0 ? usd(syn.usd) : null, "in total"),
+    num(pol.median_time_s) && num(pol.first_time_s) ? el("p", {}, `The first version that passed took ${secs(pol.first_time_s)}. The final file takes ${secs(pol.median_time_s)} and calls no model.`) : null]) if (n) $("end").append(n);
+
+  let shown = 1, sel = 0, timer = null;
+  const last = vs.length;
+  function paint() {
+    tiles.forEach((b, i) => { b.disabled = i >= shown; b.setAttribute("aria-pressed", String(i === sel)); });
+    panes.forEach((p, i) => { p.classList.toggle("on", i === sel); p.setAttribute("aria-hidden", String(i !== sel)); });
+    const done = shown === last, at = info[shown - 1];
+    $("end").classList.toggle("wait", !done);
+    $("b-play").textContent = timer ? "Pause" : done ? "Play again" : "Play";
+    $("b-next").disabled = $("b-all").disabled = done;
+    $("line").replaceChildren(el("b", {}, `${shown} of ${last} versions`), `, ${usd(at.spent)} so far`, el("br"),
+      at.best ? `best: v${at.best.version}, ${of(at.best.sim_success, at.best.sim_total)} in ${secs(at.best.median_time_s)}` : "nothing passed yet");
+  }
+  function pick(i) { sel = i; paint(); }
+  function reveal(n) { shown = Math.min(last, n); sel = shown - 1; if (shown === last) stop(); paint(); }
+  function stop() { clearInterval(timer); timer = null; paint(); }
+  startReplay = () => {
+    if (shown === last) { shown = 1; sel = 0; }
+    clearInterval(timer);
+    timer = setInterval(() => reveal(shown + 1), 1900);
+    paint();
+  };
+  $("b-play").addEventListener("click", () => timer ? stop() : startReplay());
+  $("b-next").addEventListener("click", () => { stop(); reveal(shown + 1); });
+  $("b-all").addEventListener("click", () => { stop(); reveal(last); });
+  $("hero-replay").addEventListener("click", () => { if (!timer) startReplay(); });
+  paint();
+  show("player");
+});
+
+/* ---- results: the table and the bars ---- */
+const MODELS = [["nemotron", "default reasoning"], ["nemotron_off", "reasoning off"], ["claude", "closed, for comparison"]];
+block(() => {
+  let any = false;
+  for (const [key, how] of MODELS) {
+    const r = RUNS[key];
+    if (!r || !r.policy) continue;
+    const a = r.agent, p = r.policy, s = r.synthesis || {}, rows = [];
+    const cell = v => el("td", { class: "n r" }, v == null ? "not measured" : v);
+    const name = el("th", { scope: "rowgroup", rowspan: a ? 2 : 1 }, el("b", {}, coder(r) || key), el("span", {}, how));
+    if (a) rows.push(el("tr", { class: "a" }, name, el("td", {}, el("span", { class: "who-is" }, mark("agent"), "Live agent")),
+      cell(of(a.successes, a.episodes)), cell(secs(a.median_wall_s) || (a.successes === 0 ? "no success" : null)), cell(few(a.calls_per_episode)), cell(usd(a.usd_per_episode)), cell("none")));
+    rows.push(el("tr", { class: "p" }, a ? null : name, el("td", {}, el("span", { class: "who-is" }, mark("policy"), "Policy it wrote")),
+      cell(of(p.sim_success, p.sim_total)), cell(secs(p.median_time_s)), cell(few(p.llm_calls)), cell(usd(p.usd_per_episode)),
+      cell([mins(s.minutes), s.usd > 0 ? usd(s.usd) : null].filter(Boolean).join(", ") || null)));
+    $("both").append(el("tbody", {}, rows));
+    any = true;
+  }
+  if (any) show("both-wrap");
+
+  const n = RUNS.nemotron, c = n && n.compare, s = n && n.synthesis;
+  if (c && s && mins(s.minutes) && usd(s.usd) && c.breakeven_episodes_time > 0 && c.breakeven_episodes_usd > 0) {
+    $("payback").textContent = `In the first pair, writing the policy took ${mins(s.minutes)} and ${usd(s.usd)}. It had paid for itself after ${plural(c.breakeven_episodes_usd, "episode", "episodes")} in money and after ${c.breakeven_episodes_time} in time.`;
+    show("payback");
+  }
+});
+block(() => {
+  const rows = MODELS.map(([key, how]) => [RUNS[key], how]).filter(([r]) => r && r.policy && num(r.policy.median_time_s));
+  if (!rows.length) return;
+  const top = Math.max(...rows.flatMap(([r]) => [r.policy.median_time_s, r.agent && num(r.agent.median_wall_s) ? r.agent.median_wall_s : 0]));
+  const bar = (kind, name, s, parts, extra) => el("div", { class: "row" }, el("span", { class: "nm" }, mark(kind), name),
+    el("span", { class: "trk" }, num(s) ? el("span", { class: "run", style: `--w:${(s / top).toFixed(4)}` }, parts) : null,
+      num(s) ? el("span", { class: "v" }, secs(s)) : null, extra ? el("span", { class: "x" }, extra) : null));
+  for (const [r, how] of rows) {
+    const a = r.agent;
+    const split = a && num(a.median_llm_s) && num(a.median_motion_s) ? `${secs(a.median_llm_s)} of it waiting for the model (striped)` : null;
+    $("chart").append(el("div", { class: "g" }, el("p", {}, coder(r) + " ", el("span", {}, how)),
+      a ? (num(a.median_wall_s) ? bar("agent", "Live agent", a.median_wall_s, agentParts(a), split)
+        : a.successes === 0 && a.episodes > 0 ? bar("agent", "Live agent", null, null, `no success in ${a.episodes} episodes`) : null) : null,
+      bar("policy", "Policy", r.policy.median_time_s, [el("i", { class: "f-policy", style: "flex:1" })])));
+  }
+  show("chart");
+});
+
+/* ---- the physical arm, once there are trials ---- */
+block(() => {
+  if (!REAL) return;
+  const p = REAL.policy, a = REAL.agent, s = REAL.supervisor, more = [];
+  if (num(p.llm_calls)) more.push(`The policy made ${plural(p.llm_calls, "model call", "model calls")}.`);
+  if (a && a.backend === "real" && a.episodes > 0) {
+    more.push(`The live agent finished ${of(a.successes, a.episodes)}.`);
+    if (secs(a.median_wall_s) && secs(p.median_time_s) && p.real_success > 0) more.push(`A successful episode took ${secs(p.median_time_s)} with the policy and ${secs(a.median_wall_s)} with the live agent.`);
+  }
+  if (s && s.backend === "real" && s.takeovers > 0) more.push(`The supervisor was called ${s.takeovers === 1 ? "once" : s.takeovers + " times"} and finished the task ${s.rescued === 1 ? "once" : s.rescued + " times"}. That does not count for the policy.`);
+  $("real-block").append(el("p", { class: "big" }, of(p.real_success, p.real_total)),
+    el("div", {}, el("p", {}, "trials of the policy succeeded on the physical arm. A person judged each one."), more.length ? el("p", {}, more.join(" ")) : null));
+  show("real-block");
+});
+
+/* ---- new placements ---- */
+block(() => {
+  const NAMES = [[/^the example in/i, "The example in the prompt, no model involved", 1], [/^nemotron-reasoning-off$/, "Written by Nemotron, reasoning off"],
+    [/^nemotron-default-reasoning$/, "Written by Nemotron, default reasoning"], [/^claude/, "Written by Claude Sonnet 5.5, closed"], [/seed_policy/, "The baseline, written outside the loop", 1]];
+  const rows = (D.heldout || []).filter(r => r && r.policy && !/^other-task-example/.test(r.policy));
+  const score = (text, none) => {
+    const m = /^(\d+) of (\d+)$/.exec(text || "");
+    return el("td", { class: "n" }, text || "not measured", m ? el("span", { class: "meter", "aria-hidden": "true", style: "display:block;max-width:180px" }, el("i", { class: none ? "none" : null, style: `width:${m[1] / m[2] * 100}%` })) : null);
+  };
+  for (const r of rows) {
+    const hit = NAMES.find(n => n[0].test(r.policy));
+    $("held").tBodies[0].append(el("tr", {}, el("th", { scope: "row" }, hit ? hit[1] : r.policy), score(r.trained, hit && hit[2]), score(r.heldout, hit && hit[2]), el("td", { class: "n r" }, r.median || "not measured")));
+  }
+  if (rows.length) show("held-wrap");
+});
+
+/* ---- supervisor ---- */
+block(() => {
+  const s = D.supervisor;
+  if (!s || !(s.episodes > 0) || !num(s.policy_success) || !num(s.with_supervisor)) return;
+  const rows = Array.isArray(s.takeover_rows) ? s.takeover_rows : [], box = $("sup-score");
+  const author = /reasoning-off/.test(s.policy || "") ? "The file that Nemotron wrote with reasoning off" : "The same file";
+  const fresh = /--seed-start 100\b/.test(s.command || "");
+  box.append(el("div", { class: "two" },
+    el("div", {}, el("p", { class: "big", style: "margin:0;display:block" }, of(s.policy_success, s.episodes)), el("p", {}, mark("policy"), "The file alone"),
+      el("span", { class: "mut" }, `${author}, on ${s.episodes} ${fresh ? "new placements" : "episodes"} in simulation.`)),
+    el("div", {}, el("p", { class: "big", style: "margin:0;display:block" }, of(s.with_supervisor, s.episodes)), el("p", {}, mark("sup"), "The file with its supervisor"),
+      el("span", { class: "mut" }, "The same placements. The supervisor is only called when the file could not finish."))));
+
+  /* One square per episode, in the order they ran. */
+  const start = /--seed-start (\d+)/.exec(s.command || ""), first = start ? +start[1] : 0;
+  const bySeed = new Map(rows.map(r => [r.seed, r]));
+  const placed = rows.length === s.takeovers && rows.every(r => num(r.seed) && r.seed >= first && r.seed < first + s.episodes);
+  if (placed && s.episodes <= 200) {
+    const sq = el("div", { class: "sq", role: "img", "aria-label": `${s.policy_success} episodes finished by the file, ${s.rescued} by the supervisor, ${s.episodes - s.with_supervisor} not finished` });
+    for (let i = 0; i < s.episodes; i++) {
+      const r = bySeed.get(first + i);
+      sq.append(el("i", { class: !r ? null : r.ok ? "s" : "f", title: `Placement ${first + i}: ` + (!r ? "the file finished" : r.ok ? `the supervisor finished, ${r.turns} turns, ${secs(r.wall_s)}` : `not finished, ${r.stopped_by}`) }));
+    }
+    const lost = s.episodes - s.with_supervisor;
+    box.append(el("div", { class: "eps" }, sq, el("div", { class: "key" }, el("span", {}, el("i"), "the file finished"),
+      el("span", {}, el("i", { class: "s" }), "the supervisor finished"), lost > 0 ? el("span", {}, el("i", { class: "f" }), "not finished") : null, el("span", {}, "One square is one episode."))));
+  }
+  const alone = RUNS.nemotron_off && RUNS.nemotron_off.policy;
+  const perTake = num(s.llm_calls) && s.takeovers > 0 ? (s.llm_calls / s.takeovers).toFixed(1) : null;
+  const money = [usd(s.usd_per_takeover) ? usd(s.usd_per_takeover) + " per takeover" : null, usd(s.usd_per_episode) ? usd(s.usd_per_episode) + " spread over every episode" : null].filter(Boolean).join(", ");
+  box.append(el("div", { class: "supt", tabindex: "0", role: "region", "aria-label": "The file alone and the file with its supervisor" }, el("table", { class: "t-sup" },
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, `${s.episodes} ${fresh ? "new placements" : "episodes"}`), el("th", { scope: "col" }, "Success"), el("th", { scope: "col" }, "Model calls"), el("th", { scope: "col" }, "LLM cost"))),
+    el("tbody", {},
+      el("tr", {}, el("th", { scope: "row" }, el("span", { class: "who-is" }, mark("policy"), "The file alone")), el("td", { class: "n" }, of(s.policy_success, s.episodes)),
+        el("td", { class: "n" }, alone && num(alone.llm_calls) ? String(alone.llm_calls) : "0"), el("td", { class: "n" }, (alone && usd(alone.usd_per_episode)) || "$0")),
+      el("tr", {}, el("th", { scope: "row" }, el("span", { class: "who-is" }, mark("sup"), el("b", {}, "The file with its supervisor"))), el("td", { class: "n" }, el("b", {}, of(s.with_supervisor, s.episodes))),
+        el("td", {}, perTake ? `${perTake} on average, in the ${plural(s.takeovers, "episode", "episodes")} that needed help` : "only when the file could not finish"), el("td", {}, money || "not measured"))))));
+  const words = [], times = n => n === 1 ? "once" : n + " times";
+  if (num(s.takeovers) && num(s.rescued)) words.push(`The supervisor was called ${times(s.takeovers)} and finished the task ${times(s.rescued)}.`);
+  if (secs(s.median_wall_s)) words.push(`A takeover took ${secs(s.median_wall_s)} at the median, on top of the time the file had already used.`);
+  if (rows.length > 1 && rows.every(r => r.trigger === "failed")) {
+    const empty = rows.filter(r => /closed on nothing/.test(r.reason || "")).length;
+    words.push(`All ${rows.length} takeovers began with a file that gave up by itself${empty ? `, ${empty} of them because the gripper had closed on nothing` : ""}.`);
+  }
+  words.push("A file that crashes, hangs or is wrong about being done is covered by tests, not by a live run yet.");
+  $("sup-words").textContent = words.join(" ");
+  show("sup-words");
+  show("sup-score");
+
+  if (!rows.length) return;
+  const SAID = { error: "The code crashed.", stuck: "Its time ran out.", wrong_result: "It said done, but it was not." };
+  const END = { "time limit": "out of time", "turn limit": "out of turns", "gave up": "gave up", "safety stop": "safety stop", "llm error": "model error", crash: "crashed" };
+  for (const r of rows) {
+    const said = r.trigger === "failed" || !SAID[r.trigger] ? cap(tidy(String(r.reason || "").replace(/^failed:\s*/, ""))) : SAID[r.trigger];
+    $("take").tBodies[0].append(el("tr", {}, el("th", { scope: "row", class: "n" }, num(r.seed) ? String(r.seed) : ""), el("td", {}, said || "no reason given"),
+      el("td", { class: "dg" }, tidy(r.diagnosis) || "no diagnosis given"), el("td", { class: "n r" }, few(r.turns) || ""), el("td", { class: "n r" }, secs(r.wall_s) || ""), el("td", { class: "n r" }, usd(r.usd) || ""),
+      el("td", {}, el("span", { class: "tag " + (r.ok ? "good" : "bad") }, r.ok ? "rescued" : END[r.stopped_by] || "not rescued"))));
+  }
+  if (s.command) { $("sup-cmd").textContent = s.command; show("sup-cmd"); }
+  show("sup-take");
+});
+
+/* ---- models ---- */
+block(() => {
+  const m = ((RUNS.nemotron && RUNS.nemotron.models) || []).find(x => num(x.price_in) && num(x.price_out));
+  if (m) {
+    const price = (v, l) => el("div", {}, el("b", {}, "$" + v.toFixed(2)), el("span", {}, l));
+    $("price").append(price(m.price_in, "per million tokens in"), price(m.price_out, "per million tokens out"));
+    show("price");
+  }
+});
+block(() => {
+  const off = RUNS.nemotron_off, on = RUNS.nemotron;
+  if (!off || !on || !off.synthesis || !on.synthesis) return;
+  const both = (label, f) => { const x = f(off), y = f(on); if (x && y) $("dial").tBodies[0].append(el("tr", {}, el("th", { scope: "row" }, label), el("td", { class: "n r" }, x), el("td", { class: "n r" }, y))); };
+  both("Time to write the policy", r => mins(r.synthesis.minutes));
+  both("Model calls", r => few(r.synthesis.llm_calls));
+  both("Tokens in", r => kilo(r.synthesis.tokens_in));
+  both("Tokens out", r => kilo(r.synthesis.tokens_out));
+  both("Price of writing", r => r.synthesis.usd > 0 ? usd(r.synthesis.usd) : null);
+  both("The policy it wrote", r => r.policy && of(r.policy.sim_success, r.policy.sim_total));
+  both("The same model steering live", r => r.agent && of(r.agent.successes, r.agent.episodes));
+  show("dial-wrap");
+  const pass = r => r.policy && r.policy.sim_success / r.policy.sim_total >= 0.9 - 1e-9;
+  if (off.synthesis.minutes < on.synthesis.minutes && off.synthesis.usd < on.synthesis.usd && pass(off) && pass(on) && off.agent && on.agent && off.agent.successes < on.agent.successes) show("dial-text");
+});
+
+/* ---- films, each one only when its file really loads. The physical arm takes the top place when it exists. ---- */
+block(() => {
+  const film = (slot, list, then) => {
+    const fig = $(slot);
+    if (!fig || !list.length) return;
+    const [src, kind, text] = list[0];
+    const v = el("video", { controls: "", playsinline: "", preload: "metadata", poster: src.replace(/\.mp4$/, ".jpg"), "aria-label": text });
+    v.muted = true;
+    v.setAttribute("muted", "");
+    fig.replaceChildren(v, el("figcaption", {}, mark(kind), text));
+    v.addEventListener("loadedmetadata", () => { fig.hidden = false; if (then) then(src); }, { once: true });
+    v.addEventListener("error", () => { fig.hidden = true; fig.replaceChildren(); film(slot, list.slice(1), then); }, { once: true });
+    v.src = src;
+  };
+  const ARM = ["media/policy_run.mp4", "policy", "The file at work on the physical arm. No model is running."];
+  const SIM = ["media/sim_policy.mp4", "policy", "The file Nemotron wrote, running alone in the simulator, recorded with every outside connection blocked."];
+  film("film-top", [ARM, SIM], used => { if (used === ARM[0]) film("film-sim", [SIM]); });
+  film("film-rescue", [["media/sim_rescue.mp4", "sup", "A takeover in the simulator. The file stops and says why, and the supervisor continues where the arm stopped."]]);
+  film("film-agent", [["media/agent_clip.mp4", "agent", "The same model steering the arm live. The arm waits while the model thinks."]]);
+});
+
+block(() => {
+  const b = day(D.built);
+  if (b) { $("built").textContent = `Data built on ${b.date}${b.time ? " at " + b.time : ""}.`; show("built"); }
+});
+})();
+</script>
+</body>
+</html>
