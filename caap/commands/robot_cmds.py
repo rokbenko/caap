@@ -794,7 +794,7 @@ def calib_bg(
     `roi`, `bowl_background` and `bowl_roi` into config/camera.yaml and the images into config/calib/.
     """
     from caap.backend_real import save_yaml_keys
-    from caap.perception import default_bowl_polygon, default_roi, frame_stats, median_frame, save_image
+    from caap.perception import DetectorParams, default_bowl_polygon, default_roi, frame_stats, median_frame, save_image
 
     opts = get_opts(ctx)
     out = Out(opts)
@@ -871,7 +871,11 @@ def calib_bg(
                 )
                 keys["bowl_background"] = f"{BG_DIR}/bowl_empty.png"
                 keys["bowl_roi"] = polygon
-                out.say(f"Stored the empty bowl: bowl region {polygon[0]} to {polygon[2]} (edit bowl_roi in camera.yaml to fit the bowl).")
+                keys["bowl_min_fraction"] = float(b.cfg.camera.get("bowl_min_fraction") or DetectorParams().bowl_min_fraction)
+                out.say(
+                    f"Stored the empty bowl: bowl region {polygon[0]} to {polygon[2]}; a cube is a change covering "
+                    f"{keys['bowl_min_fraction'] * 100:.1f} percent of it (edit bowl_roi and bowl_min_fraction in camera.yaml)."
+                )
                 fields["bowl_background"] = str(calib_dir / "bowl_empty.png")
         path = save_yaml_keys(b.cfg.config_dir / "camera.yaml", keys)
         b.reload_calibration()

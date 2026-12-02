@@ -27,7 +27,7 @@ is a connected blob that covers a few percent of the polygon.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -544,6 +544,9 @@ class Perception:
     def __post_init__(self) -> None:
         self.base_dir = Path(self.base_dir)
         self.params = DetectorParams.from_mapping(self.cfg.get("detector"))
+        fraction = self.cfg.get("bowl_min_fraction")  # saved by `caap calib bg`
+        if fraction is not None:
+            self.params = replace(self.params, bowl_min_fraction=float(fraction))
         self.H = _matrix(self.cfg.get("homography"))
 
     # ---- calibration state ---------------------------------------------------------------------

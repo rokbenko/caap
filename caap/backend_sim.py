@@ -19,12 +19,12 @@ All noise is seeded from reset(seed), so an episode is reproducible."""
 from __future__ import annotations
 
 import math
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 import mujoco
 import numpy as np
 
-from caap.kinematics import SO101_XML, JointMap, Kinematics, as_array, wrap_deg
+from caap.kinematics import SO101_XML, JointMap, Kinematics
 from caap.skills import DEFAULT_POSES, load_config, load_poses
 from caap.types import JOINTS, Arm, Detection, SceneInfo
 
@@ -36,6 +36,17 @@ _TABLE_RGBA = (0.62, 0.55, 0.45, 1.0)
 _BOWL_RGBA = (0.20, 0.45, 0.80, 1.0)
 _CUBE_RGBA = (0.90, 0.15, 0.12, 1.0)
 _COLLIDE = 2  # cube, table and bowl share this bit; the arm uses bit 1, so they never touch
+
+
+def sim_poses(config: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """The poses a sim run uses: none, so Skills and SimBackend fall back to the sim-tuned
+    DEFAULT_POSES. The poses taught on the real arm (config/poses.yaml) belong to the real wrist
+    camera mount and calibration; the sim's camera sits elsewhere, so they would make detect_cube()
+    miss. Set sim.use_taught_poses: true in config/so101.yaml to use them anyway."""
+    cfg = config if config is not None else load_config()
+    if (cfg.get("sim") or {}).get("use_taught_poses"):
+        return load_poses()
+    return {}
 
 
 def _look_at_quat(pos: np.ndarray, target: np.ndarray, up=(0.0, 0.0, 1.0)) -> np.ndarray:
@@ -86,19 +97,23 @@ class SimBackend:
         task = self.cfg
         self._cube_size = float((task.get("objects", {}).get("cube") or {}).get("size_m", 0.03))
         self._cube_mass = float((task.get("objects", {}).get("cube") or {}).get("mass_kg", 0.02))
-        bowl = (task.get("objects", {}).get("bowl") or {})
+        bowl = task.get("objects", {}).get("bowl") or {}
         self._bowl_inner = tuple(float(v) for v in bowl.get("inner_xy_m", (0.12, 0.12)))
         self._bowl_wall_h = float(bowl.get("wall_h_m", 0.04))
         scene = task.get("scene") or {}
         self.bowl_xy = tuple(float(v) for v in scene.get("bowl_xy", (0.22, -0.08)))
-        self.spawn_region = tuple(float(v) for v in scene.get("spawn_region", (0.15, 0.25, 0.02, 0.10)))
+        self.spawn_region = tuple(
+            float(v) for v in scene.get("spawn_region", (0.15, 0.25, 0.02, 0.10))
+        )
 
-        raw_poses = poses if poses is not None else load_poses()
+        raw_poses = poses if poses is not None else sim_poses(self.cfg)
         self._poses_real: dict[str, np.ndarray] = {}
         for name in ("home", "look"):
             raw = (raw_poses or {}).get(name)
-            vals = DEFAULT_POSES[name] if raw is None else (
-                [raw[j] for j in JOINTS] if isinstance(raw, Mapping) else list(raw)
+            vals = (
+                DEFAULT_POSES[name]
+                if raw is None
+                else ([raw[j] for j in JOINTS] if isinstance(raw, Mapping) else list(raw))
             )
             arr = np.array([float(v) for v in vals] + ([100.0] if len(vals) == 5 else []))
             self._poses_real[name] = arr
@@ -111,7 +126,7 @@ class SimBackend:
         )
         self.map = self.kin.map
         self._lookup_ids()
-        self._range = self.model.jnt_range[: 6].copy()
+        self._range = self.model.jnt_range[:6].copy()
         self._alpha = 1.0 - math.exp(-self.dt / max(self._tau, 1e-6))
         self._max_step = np.full(6, math.radians(self._rate_deg_s) * self.dt)
         grip_rad_per_s = 1.6 * _GRIPPER_VMAX_PCT_S / 100.0 * (self._range[5, 1] - self._range[5, 0])
@@ -135,6 +150,7 @@ class SimBackend:
         self._look_jitter = np.zeros(5)
         self._at_look = False
         self._last_det: Detection | None = None
+        self.on_tick: Callable[[SimBackend], None] | None = None  # e.g. a video recorder
         self.reset(0)
 
     # -- scene construction ----------------------------------------------------------------
@@ -154,7 +170,9 @@ class SimBackend:
             rgba=list(_TABLE_RGBA), friction=[1.0, 0.005, 0.0001],
             contype=_COLLIDE, conaffinity=_COLLIDE,
         )  # fmt: skip
-        world.add_light(pos=[0.3, -0.3, 1.2], dir=[0.0, 0.2, -1.0], diffuse=[0.6, 0.6, 0.6], castshadow=False)
+        world.add_light(
+            pos=[0.3, -0.3, 1.2], dir=[0.0, 0.2, -1.0], diffuse=[0.6, 0.6, 0.6], castshadow=False
+        )
 
         bx, by = self.bowl_xy
         hx, hy = self._bowl_inner[0] / 2.0, self._bowl_inner[1] / 2.0
@@ -173,9 +191,10 @@ class SimBackend:
             )  # fmt: skip
 
         half = self._cube_size / 2.0
-        x0, y0 = (self.spawn_region[0] + self.spawn_region[1]) / 2, (
-            self.spawn_region[2] + self.spawn_region[3]
-        ) / 2
+        x0, y0 = (
+            (self.spawn_region[0] + self.spawn_region[1]) / 2,
+            (self.spawn_region[2] + self.spawn_region[3]) / 2,
+        )
         cube = world.add_body(name="cube", pos=[x0, y0, half])
         cube.add_freejoint()
         cube.add_geom(
@@ -191,7 +210,6 @@ class SimBackend:
         )  # fmt: skip
 
         home_sim = JointMap.from_config(self.cfg)
-        home_q = np.zeros(6)
         # the grip range comes from the model; JointMap defaults match the Menagerie values
         home_q = home_sim.to_sim(self._poses_real["home"])
         qpos = list(home_q) + [x0, y0, half, 1.0, 0.0, 0.0, 0.0]
@@ -299,10 +317,16 @@ class SimBackend:
         err = np.abs(np.degrees(self._q_lag[:5] - d.qpos[:5]))
         self._track_err_deg = float(err.max())
         real_now = self._joints_array()
-        at_look = float(np.max(np.abs(real_now[:5] - self._poses_real["look"][:5]))) <= self._look_tol
-        if at_look and not self._at_look:  # a fresh arrival at LOOK: the pose repeats only to +-1 deg
+        at_look = (
+            float(np.max(np.abs(real_now[:5] - self._poses_real["look"][:5]))) <= self._look_tol
+        )
+        if (
+            at_look and not self._at_look
+        ):  # a fresh arrival at LOOK: the pose repeats only to +-1 deg
             self._look_jitter = self._rng.uniform(-self._jitter_deg, self._jitter_deg, size=5)
         self._at_look = at_look
+        if self.on_tick is not None:
+            self.on_tick(self)
         return {j: float(v) for j, v in zip(JOINTS, real_now)}
 
     def now(self) -> float:
@@ -432,7 +456,9 @@ class SimBackend:
         margin = 0.03
         if self._attached or pos[2] > self._cube_size:
             return None
-        if not (xmin - margin <= pos[0] <= xmax + margin and ymin - margin <= pos[1] <= ymax + margin):
+        if not (
+            xmin - margin <= pos[0] <= xmax + margin and ymin - margin <= pos[1] <= ymax + margin
+        ):
             return None
         jitter = self._look_jitter
         cam_pos, cam_rot = self.kin.camera_pose(np.append(real[:5] + jitter, real[5]))
@@ -484,6 +510,10 @@ class SimBackend:
         except Exception:  # no GL context (headless Windows service, CI): never raise
             self._render_broken = True
             return None
+
+    def render_camera(self, name: str = "overview") -> np.ndarray | None:
+        """A frame from any camera of the scene ("wrist_cam", "overview"), or None without GL."""
+        return self._render(name)
 
     def capture(self) -> np.ndarray | None:
         """Newest wrist-camera frame, uint8 480x640x3, or None when rendering is unavailable."""

@@ -293,6 +293,12 @@ def require_taught_poses(
     return {n: have[n] for n in names}  # type: ignore[misc]
 
 
+def gripper_holding(opening: float, goal: float) -> bool:
+    """The jaws are closed on something: commanded shut (goal 25 or less) yet stopped open (between 8
+    and 90) and lagging the command by 4 or more. Both ``is_holding()`` and the release tracker use it."""
+    return goal <= 25.0 and 8.0 < opening < 90.0 and opening - goal >= 4.0
+
+
 def tcp_pose(joints: Mapping[str, float]) -> tuple[float, float, float, float] | None:
     """(x, y, z, yaw_deg) of the gripper tip from joint degrees through caap.kinematics.fk, or None
     when the kinematics cannot be imported (the callers then ask for a typed, ruler-measured xy)."""
@@ -436,6 +442,10 @@ class RealBackend:
         self.last_trip: SafetyTrip | None = None
         self.gripper_at_grasp: float | None = None
         self.xy_offset_cm: tuple[float, float] | None = None
+        self._holding_prev = False  # grip history for cube_in_bowl(): see _track_grip()
+        self._held_seen = False
+        self._release_xy: tuple[float, float] | None = None
+        self._bowl_notice_sent = False
         self.last_look_frame: np.ndarray | None = None
         self.last_check_frame: np.ndarray | None = None
         self._loop: _LoopThread | None = None
@@ -709,6 +719,9 @@ class RealBackend:
         self._last_detection = None
         self.gripper_at_grasp = None
         self.xy_offset_cm = None
+        self._holding_prev = False
+        self._held_seen = False
+        self._release_xy = None
         return SceneInfo(seed=seed, bowl_xy=(float(bowl[0]), float(bowl[1])), spawn_region=tuple(float(v) for v in spawn))  # type: ignore[arg-type]
 
     def get_joints(self) -> Arm:
@@ -760,6 +773,7 @@ class RealBackend:
                     raise self.safety.trip(f"serial: {_one_line(exc)}", "serial") from exc
                 self._obs_t = self._clock()
                 self._deadline = deadline if self._obs_t <= deadline + self.dt else self._obs_t
+                self._track_grip(cmd, self._obs)
         except SafetyTrip as trip:
             self._on_trip(trip)
             raise
@@ -945,33 +959,87 @@ class RealBackend:
         this returns the open-loop estimate from the last ``detect_cube()`` at the LOOK pose."""
         return self._last_detection
 
+    def _track_grip(self, cmd: Mapping[str, float], obs: Mapping[str, float] | None) -> None:
+        """Remember, tick by tick, that an object was held and WHERE the gripper let go of it. There
+        is no bowl camera check, so this history is what ``cube_in_bowl()`` rests on. It never
+        raises: bookkeeping must not break a control tick."""
+        try:
+            if not obs:
+                return
+            opening, goal = float(obs[GRIPPER]), float(cmd[GRIPPER])
+            if gripper_holding(opening, goal):
+                self._held_seen = self._holding_prev = True
+                self._release_xy = None  # still carrying: only the last release counts
+                return
+            if self._holding_prev and goal > 25.0:  # the first tick after the jaws started to open
+                tcp = tcp_pose(obs)
+                self._release_xy = (tcp[0], tcp[1]) if tcp is not None else None
+            self._holding_prev = False
+        except Exception:  # noqa: BLE001
+            pass
+
     def cube_in_bowl(self) -> bool:
-        """True if the cube is in the bowl: the camera frame against the empty-bowl frame stored by
-        ``caap calib bg``, inside the bowl polygon. Valid only at the taught CHECK pose; it answers
-        False (and ``bowl_note`` says why) when it cannot tell, never a guess of True."""
+        """Is the cube in the bowl?
+
+        SEEN when the empty-bowl frame stored by ``caap calib bg`` exists and the camera can give a
+        fresh frame at the CHECK pose: the live frame against it inside the bowl polygon (the changed
+        fraction over ``bowl_min_fraction``). Otherwise INFERRED from the grip history (held, then
+        released over the taught BOWL), and a Notice says so once; ``bowl_note`` says why the camera
+        could not decide. A cube that slipped out on the way is not detected by the history: the
+        operator's y/n at the end of every real trial is the verdict that counts."""
         self.bowl_note = ""
+        if self.perception().has_bowl:
+            seen = self._bowl_by_camera()
+            if seen is not None:
+                return seen
+        else:
+            self.bowl_note = "no empty-bowl frame: run caap calib bg"
+        return self._bowl_by_history()
+
+    def _bowl_by_camera(self) -> bool | None:
+        """True or False from the camera, or None (with ``bowl_note``) when it cannot tell."""
         if not self._connected or not self._camera or self._readonly:
             self.bowl_note = "the camera is not open: connect(camera=True)"
-            return False
+            return None
         if not self.at_pose("check"):
             self.bowl_note = "the arm is not at the CHECK pose"
-            return False
+            return None
         per = self.perception()
-        if not per.has_bowl:
-            self.bowl_note = "no empty-bowl frame: run caap calib bg"
-            return False
         frame = self.capture_fresh(timeout_s=1.5)
         if frame is None:
             self.bowl_note = f"no fresh camera frame ({self.camera_error or 'stale'})"
-            return False
+            return None
         self.last_check_frame = frame
         try:
             fraction = per.bowl_fraction(frame)
-        except ValueError as exc:
+        except ValueError as exc:  # a frame of another size than the stored empty bowl
             self.bowl_note = str(exc)
-            return False
+            return None
         self.bowl_fraction = fraction
         return bool(fraction is not None and fraction >= per.params.bowl_min_fraction)
+
+    def _bowl_by_history(self) -> bool:
+        if not self._bowl_notice_sent:
+            self._bowl_notice_sent = True
+            why = self.bowl_note or "no camera check of the bowl"
+            self._notice(
+                "info",
+                "cube_in_bowl is inferred from the grip history (held, then released over the taught "
+                f"bowl): {why}. Your y/n verdict decides.",
+            )
+        if not self._held_seen or self._release_xy is None:
+            return False
+        try:
+            bx, by = self.taught_bowl_xy()
+        except HardwareError:
+            return False
+        objects = self.cfg.task.get("objects") or {}
+        cube = float((objects.get("cube") or {}).get("size_m", 0.03))
+        inner = (objects.get("bowl") or {}).get("inner_xy_m") or [0.12, 0.12]
+        half_x = max(float(inner[0]) / 2.0 - cube / 2.0, 0.02)
+        half_y = max(float(inner[1]) / 2.0 - cube / 2.0, 0.02)
+        rx, ry = self._release_xy
+        return abs(rx - bx) <= half_x and abs(ry - by) <= half_y
 
     def is_holding(self) -> bool:
         """The gripper closed on something: its opening is inside the holding band, it stopped
@@ -989,7 +1057,7 @@ class RealBackend:
         if not obs or not cmd:
             return False
         opening, goal = obs[GRIPPER], cmd[GRIPPER]
-        holding = goal <= 25.0 and 8.0 < opening < 90.0 and opening - goal >= 4.0
+        holding = gripper_holding(opening, goal)
         if holding:
             self._note_grasp()
         return holding

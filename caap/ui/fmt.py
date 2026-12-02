@@ -5,8 +5,13 @@ from the events or from `ReportData` (claim guard)."""
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
+
+# A full stop ends a sentence only before whitespace or the end ("0.4 cm", "x≈0.16" and "e.g. " do not).
+_SENTENCE_END = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bvs)(?<!\betc)\.(?=\s|$)|[!?](?=\s|$)")
+_BULLET = re.compile(r"^\s*(?:[-*•]+|\d+[.)])\s+")
 
 
 def tokens(n: float | None) -> str:
@@ -121,6 +126,26 @@ def trunc(text: Any, limit: int = 200, ellipsis: str = "...") -> str:
     return text[: max(0, limit - len(ellipsis))].rstrip() + ellipsis
 
 
+def short_change(text: Any, limit: int = 70, ellipsis: str = "…") -> str:
+    """One short line from a model's CHANGES bullet: its first sentence (cut at the first full stop,
+    which is dropped), or at most `limit` characters ending in `ellipsis`, cut at a word. The full
+    text stays in REPORT.md and report.json; this is only for table cells and tree lines."""
+    one_line = _BULLET.sub("", " ".join(str(text).split()), count=1)
+    if not one_line:
+        return ""
+    end = _SENTENCE_END.search(one_line)
+    sentence = one_line[: end.start()] if end else one_line
+    sentence = sentence.rstrip(" ,;:")
+    if len(sentence) <= limit:
+        return sentence
+    room = max(1, limit - len(ellipsis))
+    cut = sentence[:room]
+    space = cut.rfind(" ")
+    if space >= room * 0.6:  # break at a word unless that throws away most of the line
+        cut = cut[:space]
+    return cut.rstrip(" ,;:(") + ellipsis
+
+
 def refusal(key: str) -> str:
     """'too_fast@3' -> 'too_fast @ step 3'."""
     if "@" in key:
@@ -131,8 +156,6 @@ def refusal(key: str) -> str:
 
 def pretty_model(model_id: str) -> str:
     """'claude-sonnet-5-5' -> 'Claude Sonnet 5.5', 'nvidia/Nemotron-3_5-Lightning' -> 'Nemotron 3.5 Lightning'."""
-    import re
-
     name = model_id.split("/")[-1].replace("_", ".")
     out: list[str] = []
     for word in re.split(r"[-\s]+", name):

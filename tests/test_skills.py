@@ -8,12 +8,12 @@ import sys
 import pytest
 
 from caap import kinematics as K
-from caap.backend_sim import SimBackend
-from caap.skills import DEFAULT_POSES, SKILL_NAMES, Skills, load_config, load_poses
+from caap.backend_sim import SimBackend, sim_poses
+from caap.skills import DEFAULT_POSES, SKILL_NAMES, Skills, load_config
 from caap.types import JOINTS, PlanResult, SafetyStop
 
 CFG = load_config()
-POSES = load_poses()
+POSES = sim_poses(CFG)  # the sim keeps its own poses; poses.yaml is for the real arm
 
 
 @pytest.fixture(scope="module")
@@ -99,9 +99,21 @@ def test_go_home_and_cube_in_bowl_use_the_taught_or_default_poses(sim):
     home = POSES.get("home") or DEFAULT_POSES["home"]
     obs = sim.get_joints()
     assert max(abs(obs[j] - home[i]) for i, j in enumerate(JOINTS[:5])) < 1.5
+    # checked from home: it visits the check pose and comes back, so the episode still ends at home
+    t0 = sim.now()
+    assert s.cube_in_bowl() is False
+    assert sim.now() - t0 > 2.0
+    obs = sim.get_joints()
+    assert max(abs(obs[j] - home[i]) for i, j in enumerate(JOINTS[:5])) < 1.5
+
+
+def test_cube_in_bowl_from_elsewhere_stays_at_the_check_pose(sim):
+    s = make(sim, 0)
+    s.look(1.2)
     assert s.cube_in_bowl() is False
     check = POSES.get("check") or DEFAULT_POSES["check"]
-    assert abs(sim.get_joints()["shoulder_pan"] - check[0]) < 1.5
+    obs = sim.get_joints()
+    assert max(abs(obs[j] - check[i]) for i, j in enumerate(JOINTS[:5])) < 1.5
 
 
 def test_log_mark_status_recover_and_telemetry(sim):
@@ -189,3 +201,8 @@ def test_unknown_or_refused_plans_are_not_executed():
     assert s.execute(PlanResult(ok=False, reason="too_fast", step=0)) is False
     assert s.execute(PlanResult(ok=True, id=999)) is False
     assert s.backend.n == 0  # nothing was sent
+
+
+def test_the_sim_ignores_poses_taught_on_the_real_arm_by_default(tmp_path):
+    taught = dict(CFG, sim=dict(CFG["sim"], use_taught_poses=False))
+    assert sim_poses(taught) == {}

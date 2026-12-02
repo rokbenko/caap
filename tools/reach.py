@@ -63,7 +63,9 @@ def reachable(
     return None
 
 
-def fraction(kin, limits, region, z, tilt, margin, step=0.01, yaws=(0.0,)) -> tuple[float, int, int]:
+def fraction(
+    kin, limits, region, z, tilt, margin, step=0.01, yaws=(0.0,)
+) -> tuple[float, int, int]:
     xmin, xmax, ymin, ymax = region
     xs = np.arange(xmin, xmax + 1e-9, step)
     ys = np.arange(ymin, ymax + 1e-9, step)
@@ -86,11 +88,15 @@ def sweep(tilts: list[float], margin: float) -> dict[float, dict[str, float]]:
     bowl_region = (bx - 0.03, bx + 0.03, by - 0.03, by + 0.03)
     results: dict[float, dict[str, float]] = {}
     print(f"spawn region {spawn}, bowl {bx, by}, joint-limit margin {margin} deg")
-    print(f"{'tilt':>5} | {'grasp z=.015':>14} | {'grasp 4 yaws':>13} | {'hover z=.07':>12} | {'bowl z=.10':>11} | {'bowl z=.07':>11}")
+    print(
+        f"{'tilt':>5} | {'grasp z=.015':>14} | {'grasp 4 yaws':>13} | {'hover z=.07':>12} | {'bowl z=.10':>11} | {'bowl z=.07':>11}"
+    )
     for tilt in tilts:
         row = {}
         row["grasp"] = fraction(kin, limits, spawn, 0.015, tilt, margin)[0]
-        row["grasp_yaws"] = fraction(kin, limits, spawn, 0.015, tilt, margin, 0.02, (-40.0, -20.0, 0.0, 20.0, 40.0))[0]
+        row["grasp_yaws"] = fraction(
+            kin, limits, spawn, 0.015, tilt, margin, 0.02, (-40.0, -20.0, 0.0, 20.0, 40.0)
+        )[0]
         row["hover"] = fraction(kin, limits, spawn, 0.07, tilt, margin)[0]
         row["bowl10"] = fraction(kin, limits, bowl_region, 0.10, tilt, margin, 0.03)[0]
         row["bowl07"] = fraction(kin, limits, bowl_region, 0.07, tilt, margin, 0.03)[0]
@@ -103,7 +109,9 @@ def sweep(tilts: list[float], margin: float) -> dict[float, dict[str, float]]:
 
 
 # ------------------------------------------------------------------------------- pose search
-def _camera_cost(kin: Kinematics, q5: np.ndarray, target_xy, height, corners, fov_px=(640, 480)) -> float:
+def _camera_cost(
+    kin: Kinematics, q5: np.ndarray, target_xy, height, corners, fov_px=(640, 480)
+) -> float:
     q = np.append(q5, 100.0)
     pos, rot = kin.camera_pose(q)
     axis = -rot[:, 2]
@@ -162,7 +170,12 @@ def pose_search() -> None:
     bx, by = cfg["scene"]["bowl_xy"]
     half = 0.5 * float(cfg["objects"]["bowl"]["inner_xy_m"][0])
     spawn_corners = [(xmin, ymin), (xmin, ymax), (xmax, ymin), (xmax, ymax)]
-    bowl_corners = [(bx - half, by - half), (bx - half, by + half), (bx + half, by - half), (bx + half, by + half)]
+    bowl_corners = [
+        (bx - half, by - half),
+        (bx - half, by + half),
+        (bx + half, by - half),
+        (bx + half, by + half),
+    ]
     for name, target, height, corners in (
         ("look", ((xmin + xmax) / 2, (ymin + ymax) / 2), 0.27, spawn_corners),
         ("check", (bx, by), 0.25, bowl_corners),

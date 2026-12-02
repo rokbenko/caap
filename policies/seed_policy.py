@@ -17,7 +17,7 @@ PARAMS = {
     "descend_s": 0.9,
     "close_s": 0.4,
     "grip_force": 60.0,
-    "lift_z": 0.09,  # tip height while carrying (the cube bottom clears the 4 cm bowl wall)
+    "lift_z": 0.08,  # tip height while carrying (the cube bottom clears the 4 cm bowl wall)
     "lift_s": 1.4,
     "transport_s": 2.3,
     "release_z": 0.07,  # tip height above the bowl at release: the cube falls about 5 cm
@@ -27,7 +27,7 @@ PARAMS = {
     "retreat_z": 0.10,
     "retreat_s": 0.9,
     "home_s": 1.5,
-    "retries": 1,  # extra grasp attempts after a miss
+    "retries": 2,  # extra grasp attempts after a miss (each re-detects from the LOOK pose)
 }
 
 
@@ -85,6 +85,7 @@ def run(s):
 
     s.mark("transport")
     bx, by = s.bowl_pose()
+    s.log(f"carrying the cube {math.hypot(bx - x, by - y):.3f} m to the bowl")
     if not move(s, bx, by, p["lift_z"], yaw, p["transport_s"], 1):
         return "failed: transport refused"
     if not move(s, bx, by, p["release_z"], yaw, p["lower_s"], 1):

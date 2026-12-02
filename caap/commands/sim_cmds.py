@@ -34,7 +34,13 @@ def _render_summary(summary: Any, run_dir: Path, *, plain: bool, no_color: bool)
             )
     else:
         table = Table(title="caap sim run", show_lines=False)
-        for name, just in (("seed", "right"), ("result", "left"), ("time", "right"), ("refusals", "left"), ("note", "left")):
+        for name, just in (
+            ("seed", "right"),
+            ("result", "left"),
+            ("time", "right"),
+            ("refusals", "left"),
+            ("note", "left"),
+        ):
             table.add_column(name, justify=just)  # type: ignore[arg-type]
         for o in summary.outcomes:
             table.add_row(
@@ -88,7 +94,8 @@ def sim_run(
     from caap.records import append_jsonl
     from caap.sandbox import check_ast
     from caap.sim_runner import SUCCESS_FRACTION, InProcessHost, SimSuiteRunner
-    from caap.skills import load_config, load_poses
+    from caap.backend_sim import sim_poses
+    from caap.skills import load_config
 
     problems = check_ast(src, mode="policy")
     if problems:
@@ -104,7 +111,7 @@ def sim_run(
     if opts.json:
         bus.subscribe(lambda event: typer.echo(json.dumps(event.to_dict(), ensure_ascii=False)))
     config = load_config(opts.config_dir)
-    poses = load_poses(opts.config_dir)
+    poses = sim_poses(config)
     timeout_s = float((config.get("watchdogs") or {}).get("episode_timeout_s", 40))
     runner = SimSuiteRunner(
         config=config,
