@@ -10,7 +10,7 @@ import math
 PARAMS = {
     "look_s": 1.2,  # time to reach the LOOK pose
     "hover_z": 0.07,  # gripper tip height above the cube before the descent
-    "hover_s": 1.6,
+    "hover_s": 2.0,
     "x_off": 0.0,  # grasp offsets added to the detected cube position (sim-to-real fixes)
     "y_off": 0.0,
     "grasp_z": 0.016,  # tip height at the grasp: the centre of a 3 cm cube
@@ -19,7 +19,7 @@ PARAMS = {
     "grip_force": 60.0,
     "lift_z": 0.09,  # tip height while carrying (the cube bottom clears the 4 cm bowl wall)
     "lift_s": 1.4,
-    "transport_s": 1.8,
+    "transport_s": 2.3,
     "release_z": 0.07,  # tip height above the bowl at release: the cube falls about 5 cm
     "lower_s": 0.8,
     "open_width": 100.0,
