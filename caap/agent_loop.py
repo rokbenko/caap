@@ -17,6 +17,7 @@ Library code never prints: it publishes AgentTurn and EpisodeDone events."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import statistics
 import sys
@@ -406,9 +407,14 @@ def build_real_stack(
     config_dir: str | Path | None = None,
     bus: EventBus | None = None,
     ask: Callable[[str], str] = input,
+    episode_timeout_s: float | None = None,
 ) -> Stack:
     """The arm. Only called after real_refusal() returned None. Connecting energises the servos;
-    caap.backend_real installs the e-stop and the safety layer around every command."""
+    caap.backend_real installs the e-stop and the safety layer around every command.
+
+    The safety layer's episode watchdog (40 s for a CaaP policy) runs on the wall clock from
+    backend.reset(), and an agent's LLM thinking time counts, so `episode_timeout_s` raises it to
+    the agent's wall cap plus a margin. Nothing else about the safety layer is touched."""
     try:
         from caap.backend_real import RealBackend
         from caap.policy_host import PolicyHost
@@ -420,6 +426,9 @@ def build_real_stack(
         speed_scale=speed_scale,
         publish=bus.publish if bus is not None else None,
     )
+    safety = getattr(backend, "safety", None)
+    if episode_timeout_s is not None and safety is not None and hasattr(safety, "config"):
+        safety.config = dataclasses.replace(safety.config, episode_timeout_s=float(episode_timeout_s))
     backend.connect(camera=True)
     config, poses = load_config(config_dir), load_poses(config_dir)
 

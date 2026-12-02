@@ -544,6 +544,8 @@ def test_real_refusal_needs_a_terminal():
 
 
 def test_build_real_stack_connects_with_the_camera_and_prompts_the_operator(monkeypatch):
+    from caap.safety import SafetyConfig
+
     calls = {}
 
     class FakeReal:
@@ -551,9 +553,11 @@ def test_build_real_stack_connects_with_the_camera_and_prompts_the_operator(monk
 
         def __init__(self, **kwargs):
             calls["init"] = kwargs
+            self.safety = SimpleNamespace(config=SafetyConfig())
 
         def connect(self, **kwargs):
             calls["connect"] = kwargs
+            calls["timeout_at_connect"] = self.safety.config.episode_timeout_s
 
         def close(self):
             calls["closed"] = True
@@ -561,8 +565,11 @@ def test_build_real_stack_connects_with_the_camera_and_prompts_the_operator(monk
     monkeypatch.setitem(sys.modules, "caap.backend_real", SimpleNamespace(RealBackend=FakeReal))
     events, asked = [], []
     bus = EventBus([events.append], threaded=False)
-    stack = build_real_stack(0.4, None, bus, ask=lambda text: asked.append(text) or "")
+    stack = build_real_stack(0.4, None, bus, ask=lambda text: asked.append(text) or "", episode_timeout_s=180.0)
     assert stack.name == "real" and calls["connect"] == {"camera": True} and calls["init"]["speed_scale"] == 0.4
+    assert stack.backend.safety.config.episode_timeout_s == 180.0, "the 40 s CaaP watchdog would trip an agent episode"
+    assert calls["timeout_at_connect"] == 180.0, "raised before the backend connects"
+    assert stack.backend.safety.config.vmax_deg_s == SafetyConfig().vmax_deg_s, "nothing else about safety changes"
     stack.before_episode(2, 5)
     assert "episode 2/5" in asked[0] and any(isinstance(e, OperatorPrompt) for e in events)
     stack.close()
@@ -607,7 +614,9 @@ def test_usage_errors_exit_2(tmp_path, args):
 
 
 def fake_stack_factory():
-    return lambda name, speed_scale, config_dir, bus: make_stack(lambda: [Step(motion_s=2.0), Step(motion_s=3.0, in_bowl=True)])
+    return lambda name, speed_scale, config_dir, bus, wall_cap: make_stack(
+        lambda: [Step(motion_s=2.0), Step(motion_s=3.0, in_bowl=True)]
+    )
 
 
 def test_baseline_agent_cli_with_a_scripted_model(tmp_path, monkeypatch):
@@ -623,6 +632,29 @@ def test_baseline_agent_cli_with_a_scripted_model(tmp_path, monkeypatch):
     assert (run_dir / "events.jsonl").exists()
     assert "episode done" in result.output and "agent episode 1 turn 1" in result.output
     assert "2/2 episodes succeeded" in result.output
+
+
+def test_the_operator_path_builds_the_real_stack_with_a_watchdog_that_outlasts_the_wall_cap(tmp_path, monkeypatch):
+    """A terminal is present (faked), so the refusal steps aside; the stack itself is a fake arm."""
+    seen = {}
+    asked = []
+
+    def build(name, speed_scale, config_dir, bus, wall_cap):
+        seen.update(name=name, speed_scale=speed_scale, wall_cap=wall_cap)
+        return make_stack(lambda: [Step(in_bowl=True)], name="real", before=lambda i, n: asked.append((i, n)))
+
+    monkeypatch.setattr(agent_loop, "real_refusal", lambda stdin=None: None)
+    monkeypatch.setattr(agent_cmds, "_build_stack", build)
+    monkeypatch.setattr(agent_cmds, "_make_llm", lambda cfg, run_dir, bus: ScriptedLLM([reply(block("s.look()"))], repeat_last=True))
+    result = runner.invoke(
+        app, ["--ui", "plain", "baseline", "agent", "--backend", "real", "--episodes", "2", "--wall-cap", "100", "--speed-scale", "0.4"],
+        env=cli_env(tmp_path),
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert seen == {"name": "real", "speed_scale": 0.4, "wall_cap": 100.0}
+    assert asked == [(1, 2), (2, 2)], "the operator resets the cube before every episode"
+    (run_dir,) = run_dirs(tmp_path)
+    assert [r["backend"] for r in read_jsonl(run_dir / "episodes.jsonl")] == ["real", "real"]
 
 
 def test_baseline_agent_cli_json_lines(tmp_path, monkeypatch):

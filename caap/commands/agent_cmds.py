@@ -24,11 +24,11 @@ def _make_llm(cfg: Config, run_dir: Any, bus: Any) -> Any:  # a seam: tests repl
     return LLM(cfg, run_dir=run_dir, bus=bus)
 
 
-def _build_stack(name: str, speed_scale: float, config_dir: Any, bus: Any) -> Any:  # a seam for tests
+def _build_stack(name: str, speed_scale: float, config_dir: Any, bus: Any, wall_cap: float) -> Any:  # a seam
     from caap import agent_loop
 
-    if name == "real":
-        return agent_loop.build_real_stack(speed_scale, config_dir, bus)
+    if name == "real":  # the safety watchdog must outlast the agent's wall cap
+        return agent_loop.build_real_stack(speed_scale, config_dir, bus, episode_timeout_s=wall_cap + 30.0)
     return agent_loop.build_sim_stack(speed_scale, config_dir)
 
 
@@ -87,7 +87,7 @@ def baseline_agent(
     code = int(Exit.OK)
     stack = None
     try:
-        stack = _build_stack(backend, speed_scale, opts.config_dir, bus)
+        stack = _build_stack(backend, speed_scale, opts.config_dir, bus, wall_cap)
         llm = _make_llm(cfg, run_dir, bus)
         result = run_baseline(
             llm, stack,
