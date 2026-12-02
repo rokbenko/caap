@@ -239,7 +239,7 @@ def test_no_agent_and_no_bench_degrade_gracefully(tmp_path):
     assert report.agent is None and report.compare is None and report.bench is None
     assert report.policy.median_time_s == pytest.approx(7.9) and report.synthesis.iterations == 5
     assert any("no live-agent baseline" in n for n in report.notes)
-    assert any("no bench.json" in n for n in report.notes)
+    assert not any("bench" in n.lower() for n in report.notes)  # `caap bench` is cut: no note, no hint
     assert "## A. Live agent" not in rp.to_markdown(report)
 
 
@@ -371,3 +371,118 @@ def test_report_command_errors(tmp_path, monkeypatch):
     assert result.exit_code == 2
     result = CliRunner().invoke(app, ["report", "--submission"])
     assert result.exit_code == 2 and "--submission is not built" in result.output
+
+
+# ------------------------------------------------------------------ a run like the orchestrator's
+
+
+def make_final_file_run(root: Path, name: str = "20261202-103932-pick_place_bowl", *, files: bool = True,
+                        message: str = "v2 passed: sim 10/10, 12.82 s") -> Path:
+    """Four versions; v2 passes, the speed candidates v3 and v4 are rejected; the final policy is
+    written as policy_final.py (the same text as v2), not as policy_v2.py."""
+    run = root / name
+    run.mkdir(parents=True)
+    plan = [  # version, phase, successes, median, accepted?
+        (1, "correctness", 7, 13.42, None),
+        (2, "correctness", 10, 12.82, None),
+        (3, "speed", 8, 11.26, False),
+        (4, "speed", 9, 11.22, False),
+    ]
+    ev: list = [RunStarted(ts=T0, task="pick_place_bowl"), PhaseStarted(ts=T0 + 1, name="correctness", index=1, total=2)]
+    t = T0 + 2
+    for version, phase, ok, med, accepted in plan:
+        if phase == "speed" and version == 3:
+            ev.append(PhaseStarted(ts=t, name="speed", index=2, total=2))
+        ev += [
+            CodeProposed(ts=t + 1, version=version, changes=[f"change {version}. Second sentence of change {version}."]),
+            StaticCheck(ts=t + 2, version=version, ok=True),
+            SimStarted(ts=t + 3, version=version, seeds=10),
+            SimSummary(ts=t + 5, version=version, success=ok, total=10, median_time_s=med),
+        ]
+        if accepted is not None:
+            ev.append(SpeedCandidate(ts=t + 6, version=version, time_s=med, accepted=accepted))
+        t += 30
+    final_path = run / "policy_final.py"
+    ev.append(
+        RunFinished(
+            ts=T0 + 142, ok=True, policy_path=str(final_path).replace("/", "\\"), message=message,
+            totals={"sim_success": 10, "sim_total": 10, "real_success": 0, "real_total": 0,
+                    "median_time_s": 12.82, "first_time_s": 12.82},
+        )
+    )
+    with (run / "events.jsonl").open("w", encoding="utf-8", newline="\n") as fh:
+        for event in ev:
+            fh.write(json.dumps(event.to_dict()) + "\n")
+    if files:
+        for version, *_ in plan:
+            (run / f"policy_v{version}.py").write_text(f"# policy v{version}\nPARAMS = {{}}\n", encoding="utf-8", newline="\n")
+        (run / "policy_final.py").write_text("# policy v2\nPARAMS = {}\n", encoding="utf-8", newline="\n")
+    for version, _, ok, med, _ in plan:
+        for seed in range(10):
+            append_jsonl(run / "episodes.jsonl", EpisodeRecord(
+                mode="policy", backend="sim", success=seed < ok, wall_s=med, motion_s=med, version=f"v{version}", seed=seed))
+    return run
+
+
+def test_final_policy_file_named_policy_final_is_matched_to_its_version(tmp_path):
+    report = rp.build_report(make_final_file_run(tmp_path))
+    policy = report.policy
+    assert policy.median_time_s == pytest.approx(12.82)  # v2, not the rejected v4 (11.22 s)
+    assert (policy.sim_success, policy.sim_total) == (10, 10)
+    assert policy.first_time_s == pytest.approx(12.82)
+    assert policy.path.endswith("policy_final.py") and "\\" not in policy.path
+    assert [v.accepted for v in report.synthesis.versions] == [True, True, False, False]
+
+
+def test_final_version_falls_back_to_the_message_then_to_the_last_accepted_pass(tmp_path):
+    no_files = rp.build_report(make_final_file_run(tmp_path, "20261202-100000-a", files=False))
+    assert no_files.policy.median_time_s == pytest.approx(12.82)  # "v2 passed" in the message
+    no_message = rp.build_report(make_final_file_run(tmp_path, "20261202-100001-b", files=False, message=""))
+    assert no_message.policy.median_time_s == pytest.approx(12.82)  # v2 is the last one accepted and passing
+
+
+def test_measured_real_episodes_of_the_final_policy_win_over_the_runs_trial_counts(tmp_path):
+    run = make_final_file_run(tmp_path)
+    for i in range(10):
+        append_jsonl(run / "episodes.jsonl", EpisodeRecord(
+            mode="policy", backend="real", success=i < 9, wall_s=12.9, motion_s=12.9, version="v2"))
+    policy = rp.build_report(run).policy
+    assert (policy.real_success, policy.real_total) == (9, 10)  # not the orchestrator's 0/0
+    assert policy.median_time_s == pytest.approx(12.9)  # real episodes, no agent: the arm is preferred
+
+
+# ------------------------------------------------------------------ nothing points at `caap bench`
+
+
+def test_compare_missing_table_b_is_silent(tmp_path):
+    (tmp_path / "r").mkdir()  # the test's own name contains "bench": keep it out of the printed path
+    run = make_run(tmp_path / "r", bench=False)
+    result = CliRunner().invoke(app, ["report", str(run), "--compare"])
+    assert result.exit_code == 0, result.output
+    assert "SPEED" in result.output and "Break-even" in result.output
+    assert "bench" not in result.output.lower() and "Open vs closed" not in result.output
+    assert not any("bench" in n.lower() for n in rp.build_report(run, search_siblings=False).notes)
+
+
+def test_a_hand_made_bench_in_report_json_is_shown_and_survives_a_rebuild(tmp_path):
+    run = make_run(tmp_path, bench=False)
+    hand_made = ReportData.load(FIXTURE)
+    hand_made.agent, hand_made.compare = None, None
+    hand_made.save(run / "report.json")
+    report = rp.build_report(run, search_siblings=False)
+    assert report.bench is not None and [r.model_key for r in report.bench.rows] == [r.model_key for r in hand_made.bench.rows]
+    assert any("report.json" in n for n in report.notes)
+    result = CliRunner().invoke(app, ["report", str(run), "--compare"])
+    assert "Open vs closed coders" in result.output
+
+
+def test_the_compare_hint_depends_only_on_the_agent(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()  # separate roots: a sibling run must not lend its agent episodes
+    with_agent = make_run(tmp_path / "a", bench=False)
+    out = CliRunner().invoke(app, ["report", str(with_agent)]).output
+    assert "caap report --compare" in out
+    only_bench = make_run(tmp_path / "b", agent=False)
+    out = CliRunner().invoke(app, ["report", str(only_bench)]).output
+    assert "caap report --compare" not in out
+

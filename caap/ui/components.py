@@ -14,9 +14,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from rich.align import Align
+from rich.cells import cell_len
 from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
 from rich.constrain import Constrain
 from rich.markdown import Markdown
+from rich.measure import Measurement
 from rich.padding import Padding
 from rich.panel import Panel
 from rich.style import Style
@@ -1180,46 +1182,93 @@ def bench_table(report: Any) -> RenderableType:
     return Group(*parts)
 
 
+_PHASE_SHORT = {"correctness": "correct", "real": "real", "speed": "speed"}
+CHANGE_CHARS = 70  # the longest 'what changed' text: the first sentence, or this many characters
+
+
+class _VersionsTable:
+    """One row per version at any width. The 'what changed' cell is the model's first CHANGES
+    bullet cut to its first sentence (at most 70 characters, then an ellipsis) and then to the width
+    that is left. The other columns keep their size, so the sim bar and its count are never cut;
+    on a narrow terminal the bar gets shorter and the phase and dollar columns make room."""
+
+    def __init__(self, report: Any) -> None:
+        self.report = report
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        gl = theme.g()
+        width = min(options.max_width, theme.WIDTH) - 1  # one column of indent
+        show_phase = width >= 63
+        show_cost = width >= 89
+        bar_cells = theme.BAR_W if width >= 89 else (6 if width >= 69 else 4)
+
+        columns = [("ver", "left")]
+        if show_phase:
+            columns.append(("phase", "left"))
+        columns += [("sim", "left"), ("real", "right"), ("median", "right")]
+        if show_cost:
+            columns.append(("$", "right"))
+        columns.append(("what changed", "left"))
+
+        rows: list[tuple[list[Any], str, bool]] = []  # leading cells, first change, kept?
+        synth = _get(self.report, "synthesis")
+        for v in _get(synth, "versions", []) or []:
+            ok, total = _get(v, "sim_success", 0), _get(v, "sim_total", 0)
+            real = (
+                f"{_get(v, 'real_success')}/{_get(v, 'real_total')}"
+                if _get(v, "real_total") is not None
+                else "-"
+            )
+            phase = str(_get(v, "phase", ""))
+            cells: list[Any] = [Text(f"v{_get(v, 'version')}", style="bold")]
+            if show_phase:
+                cells.append(Text(_PHASE_SHORT.get(phase, phase), style=theme.S_MUTED))
+            cells += [
+                Text.assemble(
+                    sim_bar(ok, total, width=bar_cells),
+                    " ",
+                    (f"{ok}/{total}", theme.S_DONE if _pass_fraction_ok(ok, total) else theme.S_FAIL),
+                ),
+                real,
+                fmt.secs(_get(v, "median_time_s")) if _get(v, "median_time_s") is not None else "-",
+            ]
+            if show_cost:
+                cells.append(fmt.usd(_get(v, "usd")))
+            changes = [str(x) for x in (_get(v, "changes", []) or []) if str(x).strip()]
+            rows.append((cells, changes[0] if changes else "", bool(_get(v, "accepted", True))))
+
+        def build(texts: list[str]) -> Table:
+            table = _report_table(*columns)
+            for col in table.columns[:-1]:
+                col.no_wrap = True
+            last = table.columns[-1]
+            last.no_wrap, last.overflow, last.min_width = True, "crop", 1
+            for (cells, _, kept), text in zip(rows, texts):
+                cell = Text(theme.safe(text) if text else "-", no_wrap=True, overflow="crop")
+                if not kept:
+                    cell.stylize(theme.S_MUTED)
+                table.add_row(*cells, cell)
+            return table
+
+        # What is left for the text once every other column has its natural width: measured with
+        # empty cells (the header "what changed" is the only thing in that column).
+        probe = build([""] * len(rows))
+        fixed = Measurement.get(console, options.update_width(width), probe).maximum - cell_len(
+            columns[-1][0]
+        )
+        room = max(10, width - fixed)
+        limit = min(CHANGE_CHARS, room)
+        texts = [fmt.short_change(first, limit, gl.ellipsis) if first else "" for _, first, _ in rows]
+        table = build(texts)
+        table.expand = True
+        table.columns[-1].ratio = 1
+        yield Padding(table, (0, 0, 0, 1))
+
+
 def versions_table(report: Any) -> RenderableType:
-    """`caap report`: one row per policy version with success, time, dollars and what changed."""
-    table = _report_table(
-        ("ver", "left"),
-        ("phase", "left"),
-        ("sim", "left"),
-        ("real", "right"),
-        ("median", "right"),
-        ("$", "right"),
-        ("what changed", "left"),
-    )
-    for col in table.columns[:6]:
-        col.no_wrap = True
-    table.columns[6].min_width = 18
-    table.columns[6].ratio = 1
-    table.expand = True
-    synth = _get(report, "synthesis")
-    for v in _get(synth, "versions", []) or []:
-        ok, total = _get(v, "sim_success", 0), _get(v, "sim_total", 0)
-        real = (
-            f"{_get(v, 'real_success')}/{_get(v, 'real_total')}"
-            if _get(v, "real_total") is not None
-            else "-"
-        )
-        passed = _pass_fraction_ok(ok, total)
-        table.add_row(
-            Text(f"v{_get(v, 'version')}", style="bold"),
-            Text(str(_get(v, "phase", "")), style=theme.S_MUTED),
-            Text.assemble(
-                sim_bar(ok, total), " ", (f"{ok}/{total}", theme.S_DONE if passed else theme.S_FAIL)
-            ),
-            real,
-            fmt.secs(_get(v, "median_time_s")) if _get(v, "median_time_s") is not None else "-",
-            fmt.usd(_get(v, "usd")),
-            Text(
-                theme.safe("; ".join(_get(v, "changes", []) or [])),
-                style="" if _get(v, "accepted", True) else theme.S_MUTED,
-            ),
-        )
-    return Group(fit(Padding(table, (0, 0, 0, 1))), Text(""))
+    """`caap report`: one line per policy version with the sim bar, real trials, time, dollars and
+    the first change, short. REPORT.md and report.json keep the full text of every change."""
+    return Group(fit(_VersionsTable(report)), Text(""))
 
 
 def episodes_table(records: Sequence[Mapping[str, Any]]) -> RenderableType:
