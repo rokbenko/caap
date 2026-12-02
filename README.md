@@ -26,7 +26,7 @@ One sentence in, one Python file out. An LLM writes the file, a simulator tests 
 </div>
 
 > [!IMPORTANT]
-> **Status on 2 December 2026.** The file Nemotron wrote has worked on the physical arm: [2 of 5 runs](#on-the-physical-arm), with no model call and with its text unchanged. Every other number on this page is from simulation.
+> **Status on 2 December 2026.** The file Nemotron wrote has worked on the physical arm, with no model call and with its text unchanged: [2 of 5 runs, and 2 of 3 after one adjustment in our arm code](#on-the-physical-arm). Every other number on this page is from simulation.
 
 ## The idea
 
