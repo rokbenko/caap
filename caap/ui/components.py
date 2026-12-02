@@ -943,11 +943,13 @@ def kpi_cards(report: Any) -> RenderableType:
 
     calls = _get(policy, "llm_calls", 0) or 0
     a_calls = _get(agent, "calls_per_episode")
+    sup = _get(report, "supervisor")
+    helped = [f"supervisor called in {_get(sup, 'takeovers')} of {_get(sup, 'episodes')}"] if sup is not None else []
     c3 = _card(
-        "LLM CALLS AT RUN TIME",
+        "LLM CALLS BY THE POLICY" if helped else "LLM CALLS AT RUN TIME",
         fmt.count(calls),
         "deterministic, auditable" if calls == 0 else "per episode",
-        [f"live agent {fmt.num(a_calls)} per episode"] if a_calls is not None else [no_agent],
+        ([f"live agent {fmt.num(a_calls)} per episode"] if a_calls is not None else [no_agent]) + helped,
         theme.DONE if calls == 0 else theme.WARN,
     )
     grid = Table.grid(expand=True, padding=(0, 1))
@@ -1359,6 +1361,109 @@ def agent_turn_line(turn: Any) -> Text:
     return _line(*head)
 
 
+# --------------------------------------------------------------------------- supervisor
+TRIGGERS = {
+    "failed": "the policy gave up",
+    "error": "the policy crashed",
+    "stuck": "the policy got stuck",
+    "wrong_result": "the policy was wrong about being done",
+}
+
+
+def _supervisor_panel(rows: Sequence[tuple[str, Any]], title: Text, colour: str) -> RenderableType:
+    panel = Panel(
+        _kv_grid(list(rows), label_w=theme.LABEL_W),
+        title=title,
+        title_align="left",
+        border_style=colour,
+        box=theme.panel_box(),
+        padding=theme.PADDING,
+    )
+    return Group(Text(""), block(panel))
+
+
+def supervisor_started_panel(ev: Any) -> RenderableType:
+    """A frozen policy could not finish: who takes over, why, and with which limits."""
+    gl = theme.g()
+    trigger = str(_get(ev, "trigger", ""))
+    limits = f"{_get(ev, 'max_turns')} turns {gl.sep} {fmt.secs(_get(ev, 'max_s'))}"
+    return _supervisor_panel(
+        [
+            ("Why", Text(theme.safe(TRIGGERS.get(trigger, trigger)))),
+            ("It said", Text(theme.safe(fmt.trunc(_get(ev, "reason", "") or "-", theme.TRUNCATE)), style=theme.S_WARN)),
+            ("Now", _model_text(_get(ev, "supervisor", ""))),
+            ("Limits", Text(limits, style=theme.S_MUTED)),
+        ],
+        Text.assemble((gl.diamond + " ", theme.LLM), ("SUPERVISOR TAKES OVER", f"bold {theme.LLM}")),
+        theme.LLM,
+    )
+
+
+def supervisor_turn_line(turn: Any) -> Text:
+    """`turn 2  LLM 8.1 s, motion 1.2 s  > snippet`: one step of the takeover."""
+    gl = theme.g()
+    head: list[Any] = [
+        " " * theme.INDENT,
+        (gl.diamond + " ", theme.LLM),
+        (f"turn {_get(turn, 'turn')}", "bold"),
+        "  ",
+        (f"LLM {fmt.secs(_get(turn, 'llm_s'))}", theme.S_LLM),
+        (f" {gl.sep} motion {fmt.secs(_get(turn, 'motion_s'))}", theme.S_MUTED),
+    ]
+    snippet = " ".join(str(_get(turn, "snippet", "") or "").split())
+    if snippet:
+        head += ["  ", (gl.arrow + " ", theme.S_MUTED), (theme.safe(fmt.trunc(snippet, 60)), theme.S_MUTED)]
+    return _line(*head)
+
+
+def supervisor_finished_panel(ev: Any) -> RenderableType:
+    gl = theme.g()
+    ok = bool(_get(ev, "ok"))
+    colour = theme.DONE if ok else theme.FAIL
+    cost = f"{_get(ev, 'turns')} turns {gl.sep} {fmt.secs(_get(ev, 'wall_s'))} {gl.sep} {fmt.usd(_get(ev, 'usd', 0.0))}"
+    rows: list[tuple[str, Any]] = [
+        ("Diagnosis", Text(theme.safe(fmt.trunc(_get(ev, "diagnosis", "") or "none given", 300)))),
+        ("It took", Text(cost, style=theme.S_MUTED)),
+    ]
+    if not ok and _get(ev, "stopped_by"):
+        rows.append(("Ended by", Text(theme.safe(_get(ev, "stopped_by")), style=theme.S_FAIL)))
+    heading = "RESCUED, the supervisor finished the task" if ok else "NOT RESCUED"
+    title = Text.assemble((gl.ok if ok else gl.fail, f"bold {colour}"), (f" {heading}", f"bold {colour}"))
+    return _supervisor_panel(rows, title, colour)
+
+
+def supervisor_summary(report: Any) -> RenderableType:
+    """`caap report`: the policy alone, the policy with its supervisor, and every takeover."""
+    gl = theme.g()
+    sup = _get(report, "supervisor")
+    alone, total, rescued = _get(sup, "policy_success", 0), _get(sup, "episodes", 0), _get(sup, "rescued", 0)
+    takeovers = f"{_get(sup, 'takeovers')} {gl.sep} {rescued} rescued {gl.sep} median {fmt.secs(_get(sup, 'median_s'))}"
+    cost = f"{fmt.usd(_get(sup, 'usd_per_takeover') or 0.0)} per takeover {gl.sep} {fmt.usd(_get(sup, 'usd_per_episode') or 0.0)} spread over every episode"
+    head = _kv_grid(
+        [
+            ("Alone", Text(f"{alone}/{total}", style="bold")),
+            ("Supervised", Text(f"{alone + rescued}/{total}", style=theme.S_DONE)),
+            ("Takeovers", Text(takeovers)),
+            ("Cost", Text(cost, style=theme.S_MUTED)),
+        ],
+        label_w=theme.LABEL_W,
+    )
+    table = Table(box=None, pad_edge=False, padding=(0, 2, 0, 0), show_header=True, header_style=theme.S_MUTED)
+    table.add_column("episode", no_wrap=True)
+    table.add_column("", no_wrap=True)
+    table.add_column("why", overflow="fold", ratio=2)
+    table.add_column("what the supervisor found", overflow="fold", ratio=3)
+    for row in _get(sup, "rows", []) or []:
+        ok = bool(row.get("ok"))
+        table.add_row(
+            theme.safe(str(row.get("placement") or "-")),
+            Text(gl.ok if ok else gl.fail, style=theme.S_DONE if ok else theme.S_FAIL),
+            theme.safe(fmt.trunc(str(row.get("reason") or row.get("trigger") or "-"), 90)),
+            Text(theme.safe(fmt.trunc(str(row.get("diagnosis") or "-"), 150)), style=theme.S_MUTED),
+        )
+    return Group(Padding(head, (0, 0, 1, 2)), Padding(table, (0, 0, 1, 2)))
+
+
 # --------------------------------------------------------------------------- report header and summary
 
 
@@ -1476,6 +1581,10 @@ def report_summary_rows(report: Any) -> list[tuple[str, Any]]:
     run_time = Text()
     run_time.append(f"{_get(policy, 'llm_calls', 0)} LLM calls", style=theme.S_DONE if not _get(policy, "llm_calls", 0) else theme.S_WARN)
     run_time.append(f" {gl.sep} {fmt.usd(_get(policy, 'usd_per_episode', 0.0))} per episode", style=theme.S_MUTED)
+    sup = _get(report, "supervisor")
+    if sup is not None:
+        run_time.append(" by the policy alone", style=theme.S_MUTED)
+        run_time.append(f" {gl.sep} supervisor called in {_get(sup, 'takeovers')} of {_get(sup, 'episodes')} episodes", style=theme.S_LLM)
     rows.append(("Run time", run_time))
     return rows
 
@@ -1536,6 +1645,10 @@ def run_summary_rows(state: RunState) -> list[tuple[str, Any]]:
 __all__ = [
     "PhaseRule",
     "agent_turn_line",
+    "supervisor_finished_panel",
+    "supervisor_started_panel",
+    "supervisor_summary",
+    "supervisor_turn_line",
     "bench_progress_table",
     "bench_table",
     "block",

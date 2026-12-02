@@ -47,6 +47,7 @@ from caap.report_schema import (
     Comparison,
     ModelInfo,
     PolicySummary,
+    SupervisorSummary,
     ReportData,
     Synthesis,
     VersionSummary,
@@ -391,6 +392,50 @@ def _policy(
     return policy
 
 
+def _supervisor(episodes: list[EpisodeRecord]) -> SupervisorSummary | None:
+    """Takeovers of policy episodes, the real arm first when there are both. None when there were none."""
+    mine = [e for e in episodes if e.mode == "policy"]
+    taken = [e for e in mine if e.supervisor]
+    if not taken:
+        return None
+    backend = "real" if any(e.backend == "real" for e in taken) else "sim"
+    mine, taken = [e for e in mine if e.backend == backend], [e for e in taken if e.backend == backend]
+    data = [dict(e.supervisor or {}) for e in taken]
+    spent = sum(float(d.get("usd") or 0.0) for d in data)
+    triggers: dict[str, int] = {}
+    for d in data:
+        name = str(d.get("trigger") or "unknown")
+        triggers[name] = triggers.get(name, 0) + 1
+    return SupervisorSummary(
+        model_key=str(next((d["model_key"] for d in data if d.get("model_key")), "")),
+        backend=backend,
+        episodes=len(mine),
+        policy_success=sum(1 for e in mine if e.success),
+        takeovers=len(taken),
+        rescued=sum(1 for e in taken if e.rescued),
+        median_s=median(float(d["wall_s"]) for d in data if d.get("wall_s")),
+        usd_per_takeover=spent / len(taken),
+        usd_per_episode=spent / len(mine),
+        calls_per_takeover=_mean(float(d.get("llm_calls") or 0) for d in data),
+        triggers=triggers,
+        rows=[
+            {
+                "placement": e.placement or (f"seed{e.seed}" if e.seed is not None else ""),
+                "version": e.version,
+                "trigger": d.get("trigger"),
+                "reason": d.get("reason"),
+                "diagnosis": d.get("diagnosis") or "",
+                "ok": e.rescued,
+                "turns": d.get("turns"),
+                "wall_s": d.get("wall_s"),
+                "usd": d.get("usd"),
+                "stopped_by": d.get("stopped_by"),
+            }
+            for e, d in zip(taken, data)
+        ],
+    )
+
+
 def _agent(episodes: list[EpisodeRecord]) -> AgentSummary | None:
     rows = [e for e in episodes if e.mode == "agent"]
     if not rows:
@@ -595,6 +640,7 @@ def build_report(run_dir: str | Path, *, models_path: Path | None = None, search
         policy=policy,
         agent=agent,
         bench=bench,
+        supervisor=_supervisor(episodes),
         assets=_assets(run_dir),
         notes=notes,
     )
@@ -629,6 +675,11 @@ def _dash(value: Any, formatter: Any = str) -> str:
     return "-" if value is None else formatter(value)
 
 
+def _md_cell(text: Any) -> str:
+    """Free text (a model's words) inside a Markdown table cell."""
+    return fmt.trunc(" ".join(str(text).split()).replace("|", "/"), 220)
+
+
 def to_markdown(report: ReportData) -> str:
     """REPORT.md. Every figure is formatted from `report` and nothing else."""
     task = report.task or {}
@@ -652,7 +703,42 @@ def to_markdown(report: ReportData) -> str:
         ("LLM calls at run time", str(policy.llm_calls)),
         ("Cost per episode at run time", fmt.usd(policy.usd_per_episode)),
     ]
+    if report.supervisor is not None:  # the zero is about the policy, and the next section is about its supervisor
+        result[-2] = ("LLM calls at run time, by the policy", str(policy.llm_calls))
+        result[-1] = ("Cost per episode at run time, by the policy", fmt.usd(policy.usd_per_episode))
     lines += _md_table(["metric", "value"], [[k, v] for k, v in result])
+
+    sup = report.supervisor
+    if sup is not None:
+        lines += ["## Supervisor: when the policy could not finish", ""]
+        lines += _md_table(
+            ["metric", "value"],
+            [
+                ["Policy alone", f"{sup.policy_success}/{sup.episodes} ({sup.backend})"],
+                ["Policy with supervisor", f"{sup.policy_success + sup.rescued}/{sup.episodes}"],
+                ["Takeovers", f"{sup.takeovers}, {sup.rescued} rescued"],
+                ["Supervisor", f"`{sup.model_key}`" if sup.model_key else "-"],
+                ["Time per takeover (median)", _dash(sup.median_s, fmt.secs)],
+                ["Cost per takeover", _dash(sup.usd_per_takeover, fmt.usd)],
+                ["Cost spread over every episode", _dash(sup.usd_per_episode, fmt.usd)],
+            ],
+        )
+        lines += _md_table(
+            ["episode", "why it needed help", "what the supervisor found", "result", "turns", "time", "$"],
+            [
+                [
+                    str(r.get("placement") or "-"),
+                    _md_cell(f"{r.get('trigger')}: {r.get('reason')}"),
+                    _md_cell(r.get("diagnosis") or "-"),
+                    "rescued" if r.get("ok") else f"not rescued ({r.get('stopped_by') or 'unknown'})",
+                    str(r.get("turns") or "-"),
+                    _dash(r.get("wall_s"), fmt.secs),
+                    _dash(r.get("usd"), fmt.usd),
+                ]
+                for r in sup.rows
+            ],
+        )
+        lines += ["The policy's own numbers above never include a rescue.", ""]
 
     lines += ["## One-time synthesis cost", ""]
     cost = [

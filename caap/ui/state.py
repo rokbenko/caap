@@ -28,6 +28,8 @@ from caap.events import (
     SimSummary,
     SpeedCandidate,
     StaticCheck,
+    SupervisorFinished,
+    SupervisorStarted,
 )
 
 
@@ -124,6 +126,8 @@ class RunState:
         self.notices: list[Notice] = []
         self.turns: list[AgentTurn] = []
         self.episodes: list[dict[str, Any]] = []
+        self.takeover: SupervisorStarted | None = None  # a supervisor is finishing an episode now
+        self.takeovers: list[SupervisorFinished] = []
         self.bench: dict[str, BenchProgress] = {}
         self.last_ts: float | None = None
         self._pending = {"llm_s": 0.0, "tokens_in": 0, "tokens_out": 0, "usd": 0.0}
@@ -232,6 +236,13 @@ class RunState:
 
     def _on_AgentTurn(self, ev: AgentTurn) -> None:
         self.turns.append(ev)
+
+    def _on_SupervisorStarted(self, ev: SupervisorStarted) -> None:
+        self.takeover, self.turns, self.prompt = ev, [], None
+
+    def _on_SupervisorFinished(self, ev: SupervisorFinished) -> None:
+        self.takeover, self.turns = None, []
+        self.takeovers.append(ev)
 
     def _on_EpisodeDone(self, ev: EpisodeDone) -> None:
         self.episodes.append(ev.record)

@@ -131,6 +131,25 @@ class Assets:
 
 
 @dataclass
+class SupervisorSummary:
+    """Takeovers after the frozen policy could not finish an episode. The policy's own numbers never
+    include a rescue: `policy_success` of `episodes` is what the policy did ALONE."""
+
+    model_key: str = ""
+    backend: str = "sim"
+    episodes: int = 0
+    policy_success: int = 0
+    takeovers: int = 0
+    rescued: int = 0
+    median_s: float | None = None  # wall time of one takeover
+    usd_per_takeover: float | None = None
+    usd_per_episode: float | None = None  # spread over every episode: what it really costs at run time
+    calls_per_takeover: float | None = None
+    triggers: dict[str, int] = field(default_factory=dict)  # failed, error, stuck, wrong_result
+    rows: list[dict[str, Any]] = field(default_factory=list)  # placement, trigger, reason, diagnosis, ok, turns ...
+
+
+@dataclass
 class ReportData:
     schema: int = SCHEMA_VERSION
     generated_at: str = ""
@@ -142,6 +161,7 @@ class ReportData:
     agent: AgentSummary | None = None
     compare: Comparison | None = None
     bench: Bench | None = None
+    supervisor: SupervisorSummary | None = None  # None: no episode was taken over
     assets: Assets = field(default_factory=Assets)
     notes: list[str] = field(default_factory=list)
 
