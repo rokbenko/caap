@@ -8,6 +8,7 @@ However the loop ends (e-stop, operator quit, deadline, Ctrl-C, a crash in a tri
 from datetime import datetime, timedelta
 
 import pytest
+from test_orchestrator import POLICY, POLICY_V2, FakePrompts, FakeSim, reply
 
 import caap.prompts as real_prompts
 from caap.events import EventBus
@@ -16,7 +17,6 @@ from caap.loop_types import BudgetInfo, OperatorQuit, RunResult, TrialSummary
 from caap.orchestrator import LoopDeps, LoopOptions, run_loop
 from caap.run_session import exit_code_for
 from caap.types import SafetyStop
-from test_orchestrator import POLICY, POLICY_V2, FakePrompts, FakeSim, reply
 
 POLICY_V3 = POLICY.replace("0.06", "0.04")
 

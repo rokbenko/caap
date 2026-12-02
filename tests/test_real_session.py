@@ -6,6 +6,7 @@ import time
 import types
 
 import pytest
+from test_orchestrator import POLICY, FakeSim, reply
 
 from caap import run_session
 from caap.commands.common import GlobalOptions
@@ -13,7 +14,6 @@ from caap.events import EventBus
 from caap.gate import is_validated, mark_validated, policy_hash
 from caap.llm import ScriptedLLM
 from caap.run_session import Factories, RunArgs, execute_run
-from test_orchestrator import POLICY, FakeSim, reply
 
 
 @pytest.fixture

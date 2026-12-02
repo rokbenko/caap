@@ -12,6 +12,7 @@ from quackd_lerobot.arms import ARMS, ROBOT_TYPE
 from quackd_lerobot.mock import MOCK_RANGES
 from quackd_lerobot.sim.follower import SimFollowerConfig
 from robot_fakes import START, FakeWristCamera, Keys, LoggedFollower, make_backend
+from test_orchestrator import FakeSim, reply
 
 from caap import gate, paths
 from caap.backend_real import save_pose, save_yaml_keys
@@ -21,7 +22,6 @@ from caap.run_session import Factories, RunArgs, execute_real_run, execute_run
 from caap.safety import VK_SPACE
 from caap.skills import DEFAULT_POSES
 from caap.types import JOINTS, LLMResult
-from test_orchestrator import FakeSim, reply
 
 SEED = (paths.policies_dir() / "seed_policy.py").read_text(encoding="utf-8")
 CRASHES = 'PARAMS = {"hover_z": 0.07}\n\ndef run(s):\n    s.mark("detect")\n    s.look(1.2)\n    return 1 / 0\n'
@@ -474,3 +474,53 @@ def test_the_before_picture_is_taken_at_look_and_the_after_picture_at_check(rig)
     assert at("look", where[0]), "BEFORE: the spawn area"
     assert at("check", where[-1]), "AFTER: looking into the bowl"
     assert not at("home", where[-1])
+
+
+# ---------------------------------------------------------------------------- the episode time limit
+def test_raising_the_episode_watchdog_also_raises_the_sandbox_kill(rig):
+    """The runbook says: on a slow bus raise watchdogs.episode_timeout_s to 60. The sandbox must
+    then not kill an honest 45 s episode at the old 40 s."""
+    from caap.policy_host import PolicyHost
+
+    save_yaml_keys(
+        rig.cfg / "so101.yaml", {"watchdogs": {"episode_timeout_s": 60, "track_err_deg": 25.0, "track_err_s": 0.5}}
+    )
+    seen = []
+
+    class Host:
+        def run_policy(self, src, skills, *, timeout_s=None):
+            seen.append(timeout_s)
+            return PolicyHost(timeout_s=20).run_policy(src, skills, timeout_s=timeout_s)
+
+    factories = rig.factories()
+    factories.make_host = lambda cfg: Host
+    rig.answers = ["r", "y", "q"]
+    code = execute_run(rig.opts(), RunArgs(phases="correctness,real", yes=True, speed_scale=0.5), factories)
+    assert code == 0 and seen == [60.0]
+    assert rig.backends[-1].safety.config.episode_timeout_s == 60.0, "the same number as the watchdog"
+
+
+# ------------------------------------------------------------------ the e-stop between two moves
+def test_a_short_estop_press_while_the_arm_waits_between_moves_is_not_lost(rig, capsys):
+    """The safety layer looks at the e-stop keys once per control tick. While the sandbox child
+    starts, a plan is computed or the camera settles there are no ticks: a short press then must
+    still stop the arm before its next move."""
+    import time
+
+    from caap.policy_host import PolicyHost
+
+    class Host:
+        def run_policy(self, src, skills, *, timeout_s=None):
+            rig.keys.down.add(VK_SPACE)  # pressed and released before the policy's first move
+            time.sleep(0.08)
+            rig.keys.down.discard(VK_SPACE)
+            return PolicyHost(timeout_s=20).run_policy(src, skills, timeout_s=timeout_s)
+
+    factories = rig.factories()
+    factories.make_host = lambda cfg: Host
+    rig.answers = ["r", "y", "r", "y"]
+    code = execute_run(rig.opts(), RunArgs(phases="correctness,real", yes=True, speed_scale=0.5), factories)
+    assert code == 3, "the press counts although no control tick saw the key down"
+    assert rig.asked == [["r", "q"]] and rig.kinds().count("RealTrial") == 0
+    assert rig.held() and rig.llm.purposes() == ["code"]
+    assert "held where it stopped" in capsys.readouterr().out

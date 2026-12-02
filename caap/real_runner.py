@@ -8,8 +8,10 @@ to its SIMULATION default poses, which are arbitrary moves on a real arm)."""
 
 from __future__ import annotations
 
+import threading
 import time
-from typing import Any, Callable, Sequence
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator, Sequence
 
 from caap.judge import judge_trial
 from caap.loop_types import OperatorQuit, TrialSummary
@@ -20,6 +22,8 @@ AskFn = Callable[[Sequence[str], str], "str | None"]
 """ask(keys, message) -> the key pressed, or None when there is no console to ask on."""
 
 REQUIRED_POSES = ("home", "look", "bowl", "check")
+ESTOP_WATCH_S = 0.01
+"""How often the e-stop keys are looked at between the moves of a trial (seconds)."""
 
 
 def missing_poses(poses: dict[str, Any] | None) -> list[str]:
@@ -70,6 +74,14 @@ class RealTrialRunner:
                 if key == "q"
                 else "no key was pressed: a person must press r for every real trial"
             )
+        with self._estop_watch():
+            moved = self._run_and_check(policy_src, index)
+        self._stop_if_estop_was_pressed()
+        result, tele, before, after, vision_ok, error = moved
+        return self._score(result, tele, before, after, vision_ok, error, version=version, index=index, budget=budget)
+
+    def _run_and_check(self, policy_src: str, index: int) -> tuple[Any, dict[str, Any], Any, Any, bool | None, str | None]:
+        """Everything of a trial that moves the arm: LOOK, the policy, CHECK, HOME."""
         # The BEFORE picture: the arm goes to LOOK first (not timed), then the episode clock starts.
         before = self._pose_and_capture("look")
         self.backend.reset(seed=index)
@@ -103,7 +115,22 @@ class RealTrialRunner:
             raise
         except Exception as exc:
             error = error or f"could not return home: {type(exc).__name__}: {exc}"
+        return result, tele, before, after, vision_ok, error
 
+    def _score(
+        self,
+        result: Any,
+        tele: dict[str, Any],
+        before: Any,
+        after: Any,
+        vision_ok: bool | None,
+        error: str | None,
+        *,
+        version: int,
+        index: int,
+        budget: int,
+    ) -> TrialSummary:
+        """The arm is home and still: the judge, the operator's verdict and the record."""
         before_png = self._png(before)
         after_png = self._png(after)
         vl_ok, vl_reason = (None, None)
@@ -168,6 +195,43 @@ class RealTrialRunner:
             raise
         except Exception:
             return None
+
+    @contextmanager
+    def _estop_watch(self) -> Iterator[None]:
+        """While a trial moves the arm, look at the e-stop keys BETWEEN the moves too. The safety
+        layer polls them once per control tick, so a short press while no tick runs (the sandbox
+        child starting, a plan being computed, the camera settling) would go unseen and the next
+        move would start. The watcher only counts the press; the control thread trips on it at its
+        next tick, before anything is sent to the arm."""
+        poll = _getattr(_getattr(self.backend, "safety", None), "poll_estop", None)
+        if not callable(poll):
+            yield
+            return
+        done = threading.Event()
+
+        def watch() -> None:
+            while not done.wait(ESTOP_WATCH_S):
+                try:
+                    poll()
+                except Exception:  # a failing key source must never end a trial
+                    pass
+
+        thread = threading.Thread(target=watch, name="caap-estop-watch", daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            done.set()
+            thread.join(1.0)
+
+    def _stop_if_estop_was_pressed(self) -> None:
+        """A press that came after the last control tick of the trial (the arm is home and still)
+        ends the run now, not at the first move of the next trial."""
+        safety = _getattr(self.backend, "safety", None)
+        poll = _getattr(safety, "poll_estop", None)
+        trip = _getattr(safety, "trip", None)
+        if callable(poll) and callable(trip) and poll() >= 1:
+            raise trip("E-STOP pressed: the pose is held", "estop")
 
     def _stop(self, error: str | None) -> SafetyStop:
         """The stop that ended the policy: the safety layer's own latched trip when there is one (it

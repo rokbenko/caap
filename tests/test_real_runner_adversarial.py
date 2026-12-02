@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from test_real_runner import OK, FakeBackend, FakeHost, FakeSkills, Prompts, runner, scripted_ask
 
 from caap.llm import ScriptedLLM
 from caap.loop_types import OperatorQuit
@@ -13,7 +14,6 @@ from caap.policy_host import PolicyHost
 from caap.real_runner import RealTrialRunner
 from caap.safety import SafetyTrip
 from caap.types import HostResult, SafetyStop
-from test_real_runner import OK, FakeBackend, FakeHost, FakeSkills, Prompts, runner, scripted_ask
 
 GOOD = 'PARAMS = {}\n\ndef run(s):\n    return "done"\n'
 RAISES = "PARAMS = {}\n\ndef run(s):\n    return 1 / 0\n"
