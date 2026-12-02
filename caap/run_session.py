@@ -9,6 +9,7 @@ the same here as in `caap robot ...`."""
 from __future__ import annotations
 
 import inspect
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -399,7 +400,7 @@ def _loop(
             bus=bus,
             prompts=prompts,
             real=real,
-            notes_path=f.notes_path or paths.repo_root() / "memory" / "notes.md",
+            notes_path=f.notes_path or Path(os.environ.get("CAAP_NOTES") or paths.repo_root() / "memory" / "notes.md"),
             now=f.now,
         )
         try:

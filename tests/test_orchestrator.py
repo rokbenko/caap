@@ -160,7 +160,7 @@ def test_real_revision_must_repass_sim_before_the_next_trial(env):
     real = FakeReal([False, True, True])
     opt, deps, events, _ = make(
         env, [reply(POLICY), reply(POLICY_V2, "fix the offset")], [(9, 14.0), (10, 13.0)],
-        real=real, options={"phases": ("correctness", "real")},
+        real=real, options={"phases": ("correctness", "real"), "polish_iters": 0},
     )
     result = run_loop(opt, deps)
     assert result.ok
@@ -281,3 +281,69 @@ def test_parse_deadline():
     now = datetime(2026, 12, 2, 9, 30)
     assert parse_deadline("14:00", now) == datetime(2026, 12, 2, 14, 0)
     assert parse_deadline(None, now) is None
+
+
+# ------------------------------------------------------------------ polish: every seed, not just the gate
+def test_correctness_polishes_to_every_seed_after_the_gate_is_passed(env):
+    opt, deps, events, _ = make(
+        env, [reply(POLICY), reply(POLICY_V2, "fix seed 6")], [(9, 14.8), (10, 14.2)],
+        options={"phases": ("correctness",)},
+    )
+    result = run_loop(opt, deps)
+    assert result.ok and result.best_version == 2, "9 of 10 passes the gate; 10 of 10 is what the arm gets"
+    assert len(deps.sim.calls) == 2 and result.first_time_s == 14.8, "the report's 'before' is the first pass"
+    assert (env / "run" / "policy_final.py").read_text() == POLICY_V2
+
+
+def test_polish_zero_keeps_the_old_behaviour(env):
+    opt, deps, _, _ = make(
+        env, [reply(POLICY), reply(POLICY_V2)], [(9, 14.8), (10, 14.2)],
+        options={"phases": ("correctness",), "polish_iters": 0},
+    )
+    result = run_loop(opt, deps)
+    assert result.best_version == 1 and len(deps.sim.calls) == 1
+
+
+def test_polish_that_gets_worse_keeps_the_version_that_passed_and_revises_that_one(env):
+    v3 = POLICY.replace("0.06", "0.04")
+    opt, deps, _, llm = make(
+        env, [reply(POLICY), reply(POLICY_V2, "worse"), reply(v3, "still worse")],
+        [(9, 14.0), (5, 13.0), (7, 12.0)],
+        options={"phases": ("correctness",)},
+    )
+    result = run_loop(opt, deps)
+    assert result.ok and result.best_version == 1 and len(deps.sim.calls) == 3
+    third_request = llm.calls[2]["messages"]
+    assert third_request[-1]["content"].startswith("SIM v1 9/10"), "revise the version that stands, with ITS failures"
+    assert (env / "run" / "policy_final.py").read_text() == POLICY
+
+
+def test_polish_stops_quietly_when_the_model_stops_answering_but_the_passing_version_stands(env):
+    opt, deps, events, _ = make(
+        env, [reply(POLICY)], [(9, 14.0)],  # one reply only: the polish call then fails three times in a row
+        options={"phases": ("correctness",)},
+    )
+    result = run_loop(opt, deps)
+    assert result.ok and result.best_version == 1, "stopped while polishing: v1 stands"
+    assert any(e.kind == "Notice" and "stopped while polishing" in e.message for e in events)
+
+
+def test_speed_accepts_a_candidate_as_reliable_as_a_9_of_10_base(env):
+    opt, deps, events, _ = make(
+        env, [reply(POLICY), reply(POLICY_V2, "faster")], [(9, 14.0), (9, 11.0)],
+        options={"phases": ("correctness", "speed"), "speed_iters": 1, "polish_iters": 0},
+    )
+    result = run_loop(opt, deps)
+    assert result.best_version == 2 and result.best_time_s == 11.0
+    assert [e.accepted for e in events if isinstance(e, SpeedCandidate)] == [True]
+
+
+def test_speed_rejects_a_candidate_less_reliable_than_the_base(env):
+    opt, deps, events, _ = make(
+        env, [reply(POLICY), reply(POLICY_V2, "faster but flaky")], [(9, 14.0), (8, 11.0)],
+        options={"phases": ("correctness", "speed"), "speed_iters": 1, "polish_iters": 0},
+    )
+    result = run_loop(opt, deps)
+    assert result.best_version == 1
+    rejected = [e for e in events if isinstance(e, SpeedCandidate)]
+    assert [e.accepted for e in rejected] == [False] and "below the 9 required" in rejected[0].reason

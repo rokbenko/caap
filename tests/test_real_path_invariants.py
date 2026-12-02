@@ -156,6 +156,7 @@ def test_without_a_speed_phase_the_final_policy_is_the_last_one_that_survived_th
         arm,
         phases=("correctness", "real"),
         real_trials=3,
+        polish_iters=0,
     )
     result = run_loop(opt, deps)
     assert arm.calls == [(1, 1), (1, 2), (2, 3)]
@@ -172,6 +173,7 @@ def test_a_version_that_never_reached_the_arm_stays_final_when_nothing_survived_
         arm,
         phases=("correctness", "real"),
         real_trials=2,
+        polish_iters=0,
     )
     result = run_loop(opt, deps)
     assert result.best_version == 2 and final_policy(env) == POLICY_V2
@@ -207,6 +209,7 @@ def test_operator_quit_is_a_clean_stop_with_the_best_policy_written(env):
         [(9, 14.0), (10, 13.0)],
         arm,
         phases=("correctness", "real", "speed"),
+        polish_iters=0,
     )
     result = run_loop(opt, deps)
     assert result.stopped_by == "operator" and exit_code_for(result) == 0
@@ -223,6 +226,7 @@ def test_a_revision_never_reaches_the_arm_before_it_repasses_sim(env):
         [(9, 14.0), (5, 13.0), (8, 13.0), (9, 13.0)],
         arm,
         phases=("correctness", "real"),
+        polish_iters=0,
     )
     result = run_loop(opt, deps)
     assert [v for v, _ in arm.calls] == [1, 4, 4], "v2 and v3 failed sim and never touched the arm"
@@ -259,6 +263,7 @@ def test_the_loop_survives_a_failed_trial_without_any_data_with_the_real_prompts
         EmptyTrials(),
         prompts=real_prompts,
         phases=("correctness", "real"),
+        polish_iters=0,
     )
     result = run_loop(opt, deps)
     assert result.ok and result.stopped_by == "" and result.best_version == 2

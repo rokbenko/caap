@@ -376,8 +376,9 @@ def speed_feedback(
         lines.append(f"segment medians: {_segments(segment_medians)} (slowest: {slowest})")
     if rejected:
         lines.append(f"last candidate rejected: {_clip(rejected)}")
+    keep = f"{sim_total}/{sim_total}" if sim_success >= sim_total else f"at least {sim_success}/{sim_total}"
     lines.append(
-        f"Reduce total time while keeping {sim_total}/{sim_total} in sim: shorter t_arrive, merged "
+        f"Reduce total time while keeping {keep} in sim: shorter t_arrive, merged "
         "waypoints, lower approach height, opening during the final descent over the bowl. "
         "Too-fast plans will be refused."
     )

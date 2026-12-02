@@ -57,6 +57,15 @@ MAX_SIM_REPAIRS_AFTER_REAL = 3  # tries to re-pass sim after a failed real trial
 PARAMS_FALLBACK_ITERS = 3
 
 
+def _more_reliable(a: "Version", b: "Version") -> bool:
+    """`a` beats `b`: more seeds passed, or the same number and a faster median time."""
+    if a.success != b.success:
+        return a.success > b.success
+    ta = a.time_s if a.time_s is not None else math.inf
+    tb = b.time_s if b.time_s is not None else math.inf
+    return ta < tb
+
+
 class _Stop(Exception):
     """Raised to leave the loop early; `reason` becomes RunResult.stopped_by."""
 
@@ -75,7 +84,8 @@ class LoopOptions:
     real_trials: int = 5
     speed_iters: int = 2
     sim_pass_fraction: float = 0.9  # correctness gate: ceil(0.9 * seeds), 9 of 10
-    speed_pass_fraction: float = 1.0  # speed gate: every seed
+    speed_pass_fraction: float = 1.0  # speed gate: every seed, or as many as the base version passed
+    polish_iters: int = 2  # after the first version that passes, tries to reach every seed
     stop_after_real_successes: int = 2
     max_static_repairs: int = 2
     max_llm_failures: int = 3
@@ -252,22 +262,44 @@ class _Loop:
 
     # ------------------------------------------------------------------------------ correctness
     def _correctness(self) -> bool:
+        """Write and revise until a version passes the gate (9 of 10), then polish: a few more tries to
+        pass EVERY seed, because the arm and the speed phase both build on this version. The version
+        that passes on the most seeds (then the fastest) stands."""
         self._phase("correctness")
-        for it in range(1, self.opt.max_iters + 1):
-            self._check_stop()
-            cand = self._propose("correctness", it, images=self._keyframes())
-            if cand is None:
-                continue
-            ver = self._test(cand, "correctness")
-            if ver.success >= self.opt.sim_pass:
-                self.best = ver
-                self.first_time_s = ver.time_s
-                return True
-            fb = self.prompts.sim_feedback(
-                ver.n, ver.suite, self._budget(it), best_s=self._best_time(), floor_s=self._floor()
-            )
-            self._remember(ver, fb)
-        return False
+        passed: Version | None = None
+        polish_left = max(0, self.opt.polish_iters)
+        try:
+            for it in range(1, self.opt.max_iters + 1):
+                self._check_stop()
+                cand = self._propose("correctness", it, images=self._keyframes())
+                if cand is None:
+                    continue
+                ver = self._test(cand, "correctness")
+                if ver.success >= self.opt.sim_pass:
+                    if passed is None:
+                        self.first_time_s = ver.time_s  # the first version that passed: the report's "before"
+                    if passed is None or _more_reliable(ver, passed):
+                        passed = ver
+                        self.best = ver
+                    if passed.success >= self.opt.seeds or polish_left <= 0:
+                        break
+                    polish_left -= 1
+                elif passed is not None:
+                    polish_left -= 1
+                    if polish_left < 0 or it >= self.opt.max_iters:
+                        break
+                    # the extra try got worse: revise the version that stands, with ITS failures
+                    ver = passed
+                fb = self.prompts.sim_feedback(
+                    ver.n, ver.suite, self._budget(it), best_s=self._best_time(), floor_s=self._floor()
+                )
+                self._remember(ver, fb)
+        except _Stop:
+            if passed is None:
+                raise
+            # budget, deadline or a failing model during the polish: the version that passed stands
+            self._notice("warn", f"stopped while polishing: v{passed.n} ({passed.success}/{self.opt.seeds}) stands")
+        return passed is not None
 
     def _correctness_params(self) -> bool:
         if not self.opt.seed_source:
@@ -428,7 +460,10 @@ class _Loop:
                 continue
             ver = self._test(cand, "speed")
             t = ver.time_s
-            passes = ver.success >= self.opt.speed_pass
+            # as reliable as the version it replaces: every seed when that one passed every seed, else
+            # at least what it passed (and never below the correctness gate)
+            required = max(self.opt.sim_pass, min(self.opt.speed_pass, base.success))
+            passes = ver.success >= required
             faster = t is not None and t < best_time * SPEED_MARGIN
             if passes and faster:
                 self.bus.publish(SpeedCandidate(version=ver.n, time_s=float(t), accepted=True))
@@ -436,7 +471,7 @@ class _Loop:
                 feedback_pending = True
                 continue
             reason = (
-                f"sim {ver.success}/{self.opt.seeds} is below the {self.opt.speed_pass} required"
+                f"sim {ver.success}/{self.opt.seeds} is below the {required} required"
                 if not passes
                 else f"{t:.2f} s is not faster than {best_time:.2f} s"
             )
