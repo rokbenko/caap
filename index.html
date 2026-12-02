@@ -343,7 +343,7 @@ td.n{font-size:15px;white-space:nowrap}
 /* footer */
 footer{margin-top:clamp(88px,11vw,144px);border-top:1px solid var(--line);padding:44px 0 56px;font-size:15px;line-height:1.6;color:var(--muted)}
 .fg{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px 64px}
-footer h2{font-size:16px;letter-spacing:0;color:var(--text);font-weight:600;margin-bottom:10px}
+footer h2{font-size:16px;letter-spacing:0;color:var(--text);font-weight:600;margin-bottom:10px;max-width:none}
 footer li+li,footer p+p{margin-top:8px}
 footer a{color:var(--text)}
 
@@ -459,7 +459,7 @@ footer a{color:var(--text)}
     <div class="kpi" id="kpi" hidden></div>
     <div class="note" id="note">
       <span class="tag" data-when="sim">Simulation</span>
-      <p data-when="sim">All numbers on this page are from simulation, with one task and one run per row. The first trials on the physical arm are running today. <a data-repo="/tree/main/results/simulation" href="https://github.com/rokbenko/caap/tree/main/results/simulation">Every run is in the repository.</a></p>
+      <p data-when="sim">All numbers on this page are from simulation, with one task and one run per row. The physical arm is next. <a data-repo="/tree/main/results/simulation" href="https://github.com/rokbenko/caap/tree/main/results/simulation">Every run is in the repository.</a></p>
       <span class="tag" data-when="real" hidden>Physical arm</span>
       <p data-when="real" hidden><b data-real="score"></b> trials on the physical arm succeeded. All other numbers on this page are from simulation, with one task and one run per row. <a data-repo="/tree/main/results/simulation" href="https://github.com/rokbenko/caap/tree/main/results/simulation">Every run is in the repository.</a></p>
     </div>
@@ -569,7 +569,7 @@ footer a{color:var(--text)}
       <li class="out"><p class="by"><i class="mk policy" aria-hidden="true"></i>policy_final.py</p><h3>Runs alone</h3><p class="t">No model, no network and no token bill. A person can read every line.</p></li>
     </ol>
     <div class="loop"><p>What failed goes back to the model, with times, refusals and pictures.</p></div>
-    <p class="small after" data-when="sim">The runs on this page were made in simulation, so they used steps 1, 2 and 4. Step 3 is built, and its first trials are running today.</p>
+    <p class="small after" data-when="sim">The runs on this page were made in simulation, so they used steps 1, 2 and 4. Step 3 is built, and its first trials come next.</p>
   </div>
 </section>
 
@@ -926,7 +926,7 @@ block(() => {
 block(() => {
   const set = (k, v) => { if (v) document.querySelectorAll(`[data-n="${k}"]`).forEach(n => { n.textContent = v; }); };
   const paid = [RUNS.nemotron, RUNS.nemotron_off].map(r => r && r.synthesis && r.synthesis.usd).filter(x => num(x) && x > 0);
-  if (paid.length === 2) { set("write-lo", cents(Math.min(...paid))); set("write-hi", cents(Math.max(...paid))); }
+  if (paid.length === 2) { set("write-lo", usd(Math.min(...paid))); set("write-hi", usd(Math.max(...paid))); }
   const s = D.supervisor;
   if (s && s.episodes > 0) { set("sup-alone", of(s.policy_success, s.episodes)); set("sup-with", of(s.with_supervisor, s.episodes)); }
   if (HELD_N && HELD_N === HELD_C) set("held", HELD_N);
