@@ -21,9 +21,9 @@ baseline_app = typer.Typer(
 
 
 def _make_llm(cfg: Config, run_dir: Any, bus: Any) -> Any:  # a seam: tests replace it with a ScriptedLLM
-    from caap.llm import LLM
+    from caap.llm import LLM, PATIENT_ATTEMPTS
 
-    return LLM(cfg, run_dir=run_dir, bus=bus)
+    return LLM(cfg, run_dir=run_dir, bus=bus, max_attempts=PATIENT_ATTEMPTS)
 
 
 def _build_stack(name: str, speed_scale: float, config_dir: Any, bus: Any, wall_cap: float) -> Any:  # a seam

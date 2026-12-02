@@ -150,9 +150,9 @@ def _key_missing(cfg: Config, key: str) -> StackError | None:
 
 
 def _default_make_llm(cfg: Config, run_dir: Path, bus: EventBus) -> Any:
-    from caap.llm import LLM
+    from caap.llm import LLM, PATIENT_ATTEMPTS
 
-    return LLM(cfg, run_dir=run_dir, bus=bus)
+    return LLM(cfg, run_dir=run_dir, bus=bus, max_attempts=PATIENT_ATTEMPTS)
 
 
 def _default_make_sim(cfg: Config, run_dir: Path, bus: EventBus, speed_scale: float | None) -> Any:

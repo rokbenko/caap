@@ -33,6 +33,7 @@ from caap.types import LLMResult
 REQUEST_TIMEOUT_S = 120.0
 HIGH_EFFORT_TIMEOUT_S = 300.0  # reasoning "high" can think for minutes on some hosts
 MAX_ATTEMPTS = 3  # consecutive failures on one model before the fallback chain is walked
+PATIENT_ATTEMPTS = 6  # what a run uses: a shared endpoint answers "529 overloaded" in waves, and waiting beats failing
 BACKOFF_BASE_S = 2.0
 BACKOFF_MAX_S = 30.0
 MAX_TOKENS_CAP = 64000  # the ceiling when an empty "length" reply is retried with a bigger budget
