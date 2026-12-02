@@ -1,7 +1,9 @@
 # CaaP (Code as a Policy)
 
 Goal: an LLM writes, tests and revises one Python policy for an SO-101 arm; the final policy runs
-with ZERO LLM calls. Default coder and judge: Nemotron 3.5 Super VL on Nebius Token Factory.
+with ZERO LLM calls. Default coder and judge: Nemotron 3.5 Super VL on Nebius Token Factory. When a
+finished policy cannot complete an episode, a supervisor (the same model by default) may take over. A
+rescue never counts as a success of the policy (`docs/CONTRACTS.md`, Supervisor contract).
 
 ## Rules for every session
 - Shared interfaces are frozen: `caap/types.py`, `events.py`, `records.py`, `backend_base.py`,
@@ -11,7 +13,8 @@ with ZERO LLM calls. Default coder and judge: Nemotron 3.5 Super VL on Nebius To
   serial port or the camera. Test with the sim backend or mocks. Only the human operator runs hardware.
 - Safety: hardware moves only through `caap/safety.py` (limits, 10 degree per-tick cap, e-stop,
   watchdogs). Real runs default to `--speed-scale 0.5` and refuse a policy hash not validated in sim
-  (exit 3). Run LLM-written code only inside the sandbox.
+  (exit 3). Run LLM-written code only inside the sandbox. A supervisor moves the real arm only after
+  a person pressed a key for that takeover, and never after an emergency stop.
 - Windows 11, PowerShell. No fork, resource, signal.alarm, multiprocessing, sockets for RPC, or
   `python -I`. Use pathlib, UTF-8 and LF. Lazy-import `lerobot` and `cv2`.
 - Run Python from your worktree root with the shared venv (path in CLAUDE.local.md or your brief), as

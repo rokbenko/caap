@@ -24,11 +24,16 @@ check, `caap robot look`, `caap calib fixed`. Measure your real cube and bowl an
 
 ```text
 caap sim run policies/seed_policy.py --speed-scale 0.5     # marks the policy as sim-validated
-caap real run policies/seed_policy.py --trials 2 --speed-scale 0.5
+caap real run policies/seed_policy.py --trials 2 --speed-scale 0.5 --supervisor none
 ```
 
 Per trial: reset the cube on the tape, press `r`, watch, then `y` / `n` (Enter accepts the automatic
 check). Esc or Space is the e-stop; keep a hand on the power switch.
+
+`--supervisor none` means no model can touch these first trials. Without it a failed trial asks for one
+more key: `s` lets the supervisor (Nemotron 3.5 Super VL) finish it from where the arm is, `n` leaves it
+failed, `q` ends the run. Use that once the arm has behaved for a while, and read "When a trial fails" in
+[OPERATOR.md](OPERATOR.md) first.
 
 If `caap robot status` says the control tick is slower than 30 ms (it prints the bus timing), every
 motion takes longer than in the simulation: raise `watchdogs.episode_timeout_s` from 40 to 60 in
@@ -68,8 +73,10 @@ starts empty for the headline run and grows during it.
 caap real run runs\<time>-pick_place_bowl\policy_final.py --trials 10 --speed-scale 0.5
 ```
 
-Same cube spot every time. No model is called at all here (add `--judge` only if you want an advisory
-vision verdict per trial; leave it off for the confirmation runs, so "zero LLM calls" is exact).
+Same cube spot every time. The policy calls no model. If a trial fails, the program offers the
+supervisor. The trial stays a failure of the policy either way, and a rescue is listed next to it with
+its diagnosis, its time and its price. For a run with exactly zero model calls add `--supervisor none`
+and leave `--judge` (an advisory vision verdict per trial) off.
 
 Run `caap run` and `caap real run` in **PowerShell or Windows Terminal**, not Git Bash: they refuse to
 drive the arm without a real terminal (exit 3). Press `r` only after the prompt is on the screen;
@@ -92,6 +99,9 @@ reasoning off would make CaaP look better than it is. `caap report` compares wit
 ```text
 caap report runs\<time>-pick_place_bowl --compare --md --json-report
 ```
+
+The report finds the trials of section 4 by itself: every `caap real run` of exactly this policy file
+counts, the failed trials too, and takeovers get their own section. A changed file is another policy.
 
 `REPORT.md` and `report.json` are written next to the run. Every number on the site, the slides, the
 README and the form comes from them. The Lovable pack is in [lovable/](lovable/README.md).

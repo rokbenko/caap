@@ -15,7 +15,8 @@ LeRobot adapter and `caap/safety.py`; the arm is `arm-01` on the port in `CAAP_R
 - **Connecting stiffens the arm** (LeRobot switches torque off and on while it configures the servos).
   Keep a hand under the arm when it is not at rest. The first thing the software does is hold the
   present position; nothing moves until you ask.
-- **Every command ends at the rest pose** (folded), where the adapter lets go of the servos. After
+- **Every command ends at the rest pose** (folded), where the adapter lets go of the servos. If the jaws are
+  close to the table the arm first goes up to HOME (or LOOK), because the direct fold would dip. After
   an e-stop it stays stiff where it stopped; support it with one hand before the next command,
   because connecting relaxes the servos for a moment.
 - **Commands that move the arm need a terminal.** Without one (a pipe, a script) they refuse, exit 3,
@@ -107,6 +108,34 @@ The fastest road to a first pick and place. After HOME, LOOK, BOWL and CHECK are
 4. The bowl check: with the empty-bowl frame stored, `cube_in_bowl()` looks at the bowl at the CHECK
    pose and compares it with that frame. Without it the answer is inferred from the grip history (held,
    then released over the taught BOWL) and a notice says so. Your y/n at the end of each trial counts.
+
+## When a trial fails: the supervisor (`s`)
+
+After a failed trial of `caap real run` the arm holds where it stopped, and the terminal asks for one key:
+
+- `s`: the **supervisor** continues from this pose. By default it is Nemotron 3.5 Super VL. It reads the policy
+  and its error, looks through the camera, thinks for 10 to 90 seconds, then moves the arm for a few seconds,
+  and so on, for at most 8 turns or 3 minutes.
+- `n`: no model moves anything. The trial counts as failed and the run goes on.
+- `q`: the trial counts as failed and the run ends.
+- `y`: only offered when the policy said `done` but the bowl check says no, and you can see the cube in the bowl.
+
+**Its code was written a moment ago and has never been in the simulator.** It passes the same allow-list, the
+same motion checks and the same safety layer as every policy, at half speed at most. You are the missing gate:
+
+- Before you press `s`: hands clear, nothing in the way, one hand at the power switch.
+- A long pause is the model thinking. The arm is stiff and can move at any moment.
+- Esc or Space stops it as always, in a pause too. After that nobody continues, and the run ends.
+- Do not press `s` if the arm hit something, if a servo is hot, or if you do not understand what happened.
+
+After an e-stop, Ctrl-C or a watchdog stop you are never asked and the run ends. One exception: a policy that
+used up its time (40 s). There `s` continues, and `n` or `q` ends the run with the arm held where it is.
+
+When the takeover is over you are asked whether the cube is in the bowl. That answer is about the supervisor. The
+policy's own trial stays failed. Every takeover is one line in `supervisor.jsonl` in the run folder, with what the
+model said, its code, its time and its price. `--supervisor <model key>` picks another model,
+`--supervisor-turns` and `--supervisor-seconds` set the limits, `--supervisor none` switches it off. `caap run`
+(the loop that writes the policy) never uses it, because there a failure is what the model learns from.
 
 ## After an e-stop or a crash
 
