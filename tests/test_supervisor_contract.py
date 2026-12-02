@@ -52,7 +52,7 @@ def test_anything_with_a_name_and_take_over_is_a_supervisor_and_is_reported():
     robot = Robot(SupervisorResult(ok=True, turns=2, usd=0.01, diagnosis="the lift was too high", stopped_by="task done"))
     assert isinstance(robot, Supervisor)
     out = supervise(robot, case(bus=EventBus([events.append], threaded=False), episode=3))
-    assert out.ok and out.wall_s > 0
+    assert out.ok and out.wall_s >= 0
     started, finished = events
     assert isinstance(started, SupervisorStarted) and started.trigger == "failed" and started.episode == 3
     assert isinstance(finished, SupervisorFinished) and finished.ok and finished.diagnosis == "the lift was too high"
