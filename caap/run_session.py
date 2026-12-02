@@ -279,7 +279,8 @@ def execute_run(opts: Any, args: RunArgs, factories: Factories | None = None) ->
         )
         task = cfg.task(args.task)
         phases = parse_phases(args.phases)
-        parse_deadline(args.deadline or task.budgets.get("deadline"), f.now())  # a typo fails here
+        deadline_text = args.deadline or task.budgets.get("deadline")  # a typo fails here, not
+        parse_deadline(None if deadline_text is None else str(deadline_text), f.now())  # on a live arm
     except (ConfigError, ValueError) as exc:
         _error(console, "Cannot start the run", str(exc), next_cmd="caap doctor")
         return int(Exit.USAGE)
@@ -428,7 +429,8 @@ def _options(
     b = task.budgets
     seeds = args.seeds or int(b.get("seeds", 10))
     default_seeds = int(b.get("seeds", 10)) or 10
-    deadline = parse_deadline(args.deadline or b.get("deadline"), now)
+    deadline_text = args.deadline or b.get("deadline")
+    deadline = parse_deadline(None if deadline_text is None else str(deadline_text), now)
     if deadline is not None and deadline <= now:
         deadline = None  # a deadline that has already passed would end the run at once
     control = cfg.so101.get("control") or {}

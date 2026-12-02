@@ -117,3 +117,19 @@ def test_real_refusal_needs_a_terminal_or_an_injected_operator(monkeypatch):
     assert run_session.real_refusal(Factories(ask=lambda bus: (lambda keys, message: "r"))) is None
     monkeypatch.setattr(run_session, "_interactive", lambda: True)
     assert run_session.real_refusal(Factories()) is None
+
+
+# ------------------------------------------------------------------------------- the deadline
+@pytest.mark.parametrize("deadline", ["2pm", "25:00", "14h"])
+def test_a_deadline_that_cannot_be_read_is_a_usage_error_in_a_sim_run_too(env, deadline, capsys):
+    code = execute_run(
+        GlobalOptions(ui="plain", no_color=True),
+        RunArgs(phases="correctness", sim_only=True, deadline=deadline),
+        Factories(
+            make_llm=lambda cfg, run_dir, bus: ScriptedLLM([reply(POLICY)]),
+            make_sim=lambda cfg, run_dir, bus, speed: FakeSim([(10, 12.0)]),
+            notes_path=env / "notes.md",
+        ),
+    )
+    assert code == 2 and "Cannot start the run" in capsys.readouterr().out
+    assert not (env / "runs").exists(), "nothing was started"
