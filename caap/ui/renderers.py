@@ -130,6 +130,12 @@ class RichRenderer:
                 out.append(Group(c.notice_line("warn", f"{ev.role} call failed: {reason}"), Text("")))  # type: ignore[attr-defined]
             elif kind == "Notice":
                 out.append(Group(c.notice_line(ev.level, ev.message), Text("")))  # type: ignore[attr-defined]
+            elif kind == "SupervisorStarted":
+                out.append(c.supervisor_started_panel(ev))
+            elif kind == "AgentTurn" and st.takeover is not None:
+                out.append(c.supervisor_turn_line(ev))  # every step of a takeover stays in the transcript
+            elif kind == "SupervisorFinished":
+                out.append(c.supervisor_finished_panel(ev))
             elif kind == "RunFinished":
                 out += self._flush_phase()
                 out.append(self._result(ev))  # type: ignore[arg-type]
@@ -238,7 +244,7 @@ class RichRenderer:
         speed = st.speed[self._speed_committed :]
         if speed:
             parts += [self._speed_line(st), Text("")]
-        if st.turns:
+        if st.turns and st.takeover is None:
             parts += [c.agent_turn_line(st.turns[-1]), Text("")]
         if st.episodes[self._episodes_committed :]:
             parts.append(c.episodes_table(st.episodes))
@@ -502,6 +508,19 @@ def plain_line(ev: Event, *, timestamps: bool = True) -> str:
             body += f" | {fmt.trunc(d['snippet'], 100)}"
         if d.get("result"):
             body += f" -> {fmt.trunc(d['result'], 100)}"
+    elif kind == "SupervisorStarted":
+        body = (
+            f"supervisor takes over episode {d['episode']}: trigger={d['trigger']} reason={fmt.trunc(d['reason'], 160)!r}"
+            f" supervisor={d['supervisor']!r} limit={d['max_turns']} turns, {fmt.secs(d['max_s'])}"
+        )
+    elif kind == "SupervisorFinished":
+        body = (
+            f"supervisor finished episode {d['episode']}: "
+            + ("RESCUED" if d["ok"] else "NOT RESCUED")
+            + f" turns={d['turns']} wall={fmt.secs(d['wall_s'])} usd={fmt.usd(d['usd'])}"
+            + (f" stopped_by={d['stopped_by']!r}" if d.get("stopped_by") and not d["ok"] else "")
+            + f" | diagnosis: {fmt.trunc(d.get('diagnosis') or 'none given', 220)}"
+        )
     elif kind == "EpisodeDone":
         r = d["record"]
         body = (

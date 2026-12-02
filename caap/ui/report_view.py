@@ -37,6 +37,9 @@ def print_report(
         console.print(c.section_label("Versions", "one row per policy version"))
         console.print(c.versions_table(report))
     console.print(c.summary_panel("Summary", c.report_summary_rows(report)))
+    if getattr(report, "supervisor", None) is not None:
+        console.print(c.section_label("Supervisor", "the policy's own numbers never include a rescue"))
+        console.print(c.supervisor_summary(report))
 
     if compare:
         agent = report.agent

@@ -10,7 +10,9 @@ Inputs, all optional so a half-finished run still reports:
                               of per-run results (model_key, passed, iterations, minutes, usd, ...)
 
 If the run directory has no agent episodes (or no bench.json), the newest sibling run directory that
-has them is used and a note says so. The math follows plan 7.3:
+has them is used and a note says so. `caap real run` and `caap sim run --supervisor` write their own run
+directories: the ones that ran EXACTLY the final policy of this run (same text, by hash) are read too. Every
+real trial counts, good or bad, and the takeovers come from one of these runs. The math follows plan 7.3:
 
     speedup            = agent median wall / policy median wall
     break-even (time)  = synthesis seconds / (agent seconds - policy seconds)    None if the divisor <= 0
@@ -29,6 +31,7 @@ import re
 import statistics
 from collections import Counter
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -48,6 +51,7 @@ from caap.report_schema import (
     ModelInfo,
     PolicySummary,
     ReportData,
+    SupervisorSummary,
     Synthesis,
     VersionSummary,
 )
@@ -308,7 +312,8 @@ def _synthesis(state: RunState, llm: list[LLMRecord]) -> Synthesis:
     synth.iterations = len(views)
     synth.sim_runs = sum(1 for v in views if v.sim_done)
     synth.real_trials = len(state.trials)
-    synth_calls = [r for r in llm if r.purpose != "agent" and r.role != "agent"]
+    at_run_time = {"agent", "supervisor"}  # these calls steer the arm, they did not write the policy
+    synth_calls = [r for r in llm if r.purpose not in at_run_time and r.role not in at_run_time]
     if synth_calls:
         synth.llm_calls = len(synth_calls)
         synth.tokens_in = sum(r.tokens_in for r in synth_calls)
@@ -391,6 +396,51 @@ def _policy(
     return policy
 
 
+def _supervisor(episodes: list[EpisodeRecord]) -> SupervisorSummary | None:
+    """Takeovers in the policy episodes of ONE run, the real arm first when there are both. None when there
+    were none. One run, because only there every episode had the supervisor on call."""
+    mine = [e for e in episodes if e.mode == "policy"]
+    taken = [e for e in mine if e.supervisor]
+    if not taken:
+        return None
+    backend = "real" if any(e.backend == "real" for e in taken) else "sim"
+    mine, taken = [e for e in mine if e.backend == backend], [e for e in taken if e.backend == backend]
+    data = [dict(e.supervisor or {}) for e in taken]
+    spent = sum(float(d.get("usd") or 0.0) for d in data)
+    triggers: dict[str, int] = {}
+    for d in data:
+        name = str(d.get("trigger") or "unknown")
+        triggers[name] = triggers.get(name, 0) + 1
+    return SupervisorSummary(
+        model_key=str(next((d["model_key"] for d in data if d.get("model_key")), "")),
+        backend=backend,
+        episodes=len(mine),
+        policy_success=sum(1 for e in mine if e.success),
+        takeovers=len(taken),
+        rescued=sum(1 for e in taken if e.rescued),
+        median_s=median(float(d["wall_s"]) for d in data if d.get("wall_s")),
+        usd_per_takeover=spent / len(taken),
+        usd_per_episode=spent / len(mine),
+        calls_per_takeover=_mean(float(d.get("llm_calls") or 0) for d in data),
+        triggers=triggers,
+        rows=[
+            {
+                "placement": e.placement or (f"seed{e.seed}" if e.seed is not None else ""),
+                "version": e.version,
+                "trigger": d.get("trigger"),
+                "reason": d.get("reason"),
+                "diagnosis": d.get("diagnosis") or "",
+                "ok": e.rescued,
+                "turns": d.get("turns"),
+                "wall_s": d.get("wall_s"),
+                "usd": d.get("usd"),
+                "stopped_by": d.get("stopped_by"),
+            }
+            for e, d in zip(taken, data)
+        ],
+    )
+
+
 def _agent(episodes: list[EpisodeRecord]) -> AgentSummary | None:
     rows = [e for e in episodes if e.mode == "agent"]
     if not rows:
@@ -421,15 +471,18 @@ def _models(
     agent: AgentSummary | None,
     bench: Bench | None,
     catalog: dict[str, dict[str, Any]],
+    supervisor: SupervisorSummary | None = None,
 ) -> list[ModelInfo]:
     roles: dict[str, set[str]] = {}
     for rec in llm:
         roles.setdefault(rec.model_key, set()).add(rec.role)
     if agent is not None and agent.model_key:
         roles.setdefault(agent.model_key, set()).add("agent")
+    if supervisor is not None and supervisor.model_key:
+        roles.setdefault(supervisor.model_key, set()).add("supervisor")
     for row in (bench.rows if bench else []):
         roles.setdefault(row.model_key, set()).add("bench" if row.open_weights else "bench baseline")
-    order = ["coder", "judge", "fast", "agent", "bench", "bench baseline"]
+    order = ["coder", "judge", "fast", "supervisor", "agent", "bench", "bench baseline"]
     out: list[ModelInfo] = []
     for key, used in roles.items():
         cfg = catalog.get(key) or {}
@@ -509,6 +562,32 @@ def _find_sibling(run_dir: Path, name: str, wanted: Any) -> Path | None:
     return None
 
 
+def _ran_policy(run_dir: Path) -> str | None:
+    """The policy text a `caap real run` or `caap sim run` directory executed."""
+    text = _policy_text(run_dir / "policy.py")
+    if text is None:  # older directories only name the file
+        paths = [getattr(e, "policy_path", None) for e in read_events_tolerant(run_dir / "events.jsonl")]
+        named = next((p for p in reversed(paths) if p), None)
+        text = _policy_text(Path(named)) if named else None
+    return text
+
+
+def _same_policy_runs(run_dir: Path, final_text: str | None) -> list[tuple[Path, list[EpisodeRecord]]]:
+    """The other run directories that ran exactly this policy text and nothing else, oldest first. A loop run
+    (it has policy_v1.py) is never one of them: its episodes belong to its own versions."""
+    if final_text is None:
+        return []
+    wanted = policy_hash(final_text)
+    found: list[tuple[Path, list[EpisodeRecord]]] = []
+    for other in run_dirs(run_dir.parent):
+        if other.resolve() == run_dir.resolve() or (other / "policy_v1.py").exists():
+            continue
+        rows = [e for e in _episodes(other / "episodes.jsonl") if e.mode == "policy"]
+        if rows and policy_hash(_ran_policy(other) or "") == wanted:
+            found.append((other, rows))
+    return found
+
+
 def _assets(run_dir: Path) -> Assets:
     assets = Assets(run_dir=_relpath(run_dir))
     svg, events = run_dir / "terminal.svg", run_dir / "events.jsonl"
@@ -542,6 +621,24 @@ def build_report(run_dir: str | Path, *, models_path: Path | None = None, search
             episodes += [e for e in _episodes(sibling) if e.mode == "agent"]
             notes.append(f"agent baseline episodes read from {_relpath(sibling.parent)}")
     llm = _llm_records(run_dir / "llm.jsonl")
+    supervised = episodes
+    if search_siblings:
+        fin, final = state.finished, _final_version(state, run_dir)
+        final_text = _policy_text(run_dir / "policy_final.py")
+        if final_text is None and fin is not None and fin.policy_path:
+            final_text = _policy_text(Path(fin.policy_path)) or _policy_text(run_dir / Path(fin.policy_path).name)
+        same = _same_policy_runs(run_dir, final_text)
+        for other, rows in same:
+            real = [e for e in rows if e.backend == "real"]
+            if real:  # every one of them: a trial that failed counts like one that worked
+                episodes = episodes + [replace(e, version=f"v{final}" if final is not None else e.version) for e in real]
+                notes.append(f"{len(real)} real trials of the final policy read from {_relpath(other)}")
+        if not any(e.supervisor for e in supervised):
+            helped = [(other, rows) for other, rows in same if any(e.supervisor for e in rows)]
+            on_arm = [(other, rows) for other, rows in helped if any(e.supervisor and e.backend == "real" for e in rows)]
+            if helped:
+                other, supervised = (on_arm or helped)[-1]
+                notes.append(f"supervisor takeovers read from {_relpath(other)}")
 
     bench: Bench | None = None
     bench_path = run_dir / "bench.json"
@@ -595,11 +692,12 @@ def build_report(run_dir: str | Path, *, models_path: Path | None = None, search
         policy=policy,
         agent=agent,
         bench=bench,
+        supervisor=_supervisor(supervised),
         assets=_assets(run_dir),
         notes=notes,
     )
     report.compare = compare(policy, synthesis, agent, catalog)
-    report.models = _models(llm, agent, bench, catalog)
+    report.models = _models(llm, agent, bench, catalog, report.supervisor)
     return report
 
 
@@ -629,6 +727,11 @@ def _dash(value: Any, formatter: Any = str) -> str:
     return "-" if value is None else formatter(value)
 
 
+def _md_cell(text: Any) -> str:
+    """Free text (a model's words) inside a Markdown table cell."""
+    return fmt.trunc(" ".join(str(text).split()).replace("|", "/"), 220)
+
+
 def to_markdown(report: ReportData) -> str:
     """REPORT.md. Every figure is formatted from `report` and nothing else."""
     task = report.task or {}
@@ -652,7 +755,42 @@ def to_markdown(report: ReportData) -> str:
         ("LLM calls at run time", str(policy.llm_calls)),
         ("Cost per episode at run time", fmt.usd(policy.usd_per_episode)),
     ]
+    if report.supervisor is not None:  # the zero is about the policy, and the next section is about its supervisor
+        result[-2] = ("LLM calls at run time, by the policy", str(policy.llm_calls))
+        result[-1] = ("Cost per episode at run time, by the policy", fmt.usd(policy.usd_per_episode))
     lines += _md_table(["metric", "value"], [[k, v] for k, v in result])
+
+    sup = report.supervisor
+    if sup is not None:
+        lines += ["## Supervisor: when the policy could not finish", ""]
+        lines += _md_table(
+            ["metric", "value"],
+            [
+                ["Policy alone", f"{sup.policy_success}/{sup.episodes} ({sup.backend})"],
+                ["Policy with supervisor", f"{sup.policy_success + sup.rescued}/{sup.episodes}"],
+                ["Takeovers", f"{sup.takeovers}, {sup.rescued} rescued"],
+                ["Supervisor", f"`{sup.model_key}`" if sup.model_key else "-"],
+                ["Time per takeover (median)", _dash(sup.median_s, fmt.secs)],
+                ["Cost per takeover", _dash(sup.usd_per_takeover, fmt.usd)],
+                ["Cost spread over every episode", _dash(sup.usd_per_episode, fmt.usd)],
+            ],
+        )
+        lines += _md_table(
+            ["episode", "why it needed help", "what the supervisor found", "result", "turns", "time", "$"],
+            [
+                [
+                    str(r.get("placement") or "-"),
+                    _md_cell(f"{r.get('trigger')}: {r.get('reason')}"),
+                    _md_cell(r.get("diagnosis") or "-"),
+                    "rescued" if r.get("ok") else f"not rescued ({r.get('stopped_by') or 'unknown'})",
+                    str(r.get("turns") or "-"),
+                    _dash(r.get("wall_s"), fmt.secs),
+                    _dash(r.get("usd"), fmt.usd),
+                ]
+                for r in sup.rows
+            ],
+        )
+        lines += ["The policy's own numbers above never include a rescue.", ""]
 
     lines += ["## One-time synthesis cost", ""]
     cost = [
