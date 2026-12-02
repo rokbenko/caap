@@ -164,11 +164,12 @@ def _default_make_sim(cfg: Config, run_dir: Path, bus: EventBus, speed_scale: fl
             hint="caap/sim_runner.py (SimSuiteRunner) has not been merged yet",
         ) from exc
     from caap.skills import load_config as skills_config
-    from caap.skills import load_poses as skills_poses
 
+    # No `poses` here on purpose: config/poses.yaml holds the poses taught on the REAL arm (its camera
+    # mount), and the simulator keeps its own HOME/LOOK/CHECK (caap.backend_sim.sim_poses). Feeding it
+    # the taught ones would make the simulated camera miss the cube as soon as the arm is taught.
     wanted = {
         "config": skills_config(cfg.config_dir),
-        "poses": skills_poses(cfg.config_dir),
         "speed_scale": speed_scale,
         "bus": bus,
         "run_dir": run_dir,

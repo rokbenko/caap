@@ -33,6 +33,12 @@ def test_cut_commands_are_gone():
         assert name not in words, f"`caap {name}` was cut and must not appear in --help"
 
 
+def test_sim_run_can_validate_at_the_arm_speed_scale():
+    result = runner.invoke(app, ["sim", "run", "--help"])
+    assert result.exit_code == 0
+    assert "--speed-scale" in result.output
+
+
 def test_version():
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0

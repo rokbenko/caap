@@ -111,7 +111,7 @@ def baseline_agent(
         if result.stopped_by == "llm":
             code = int(Exit.LLM)
     except StackUnavailable as exc:
-        _error(str(exc), hint="Merge the simulation session's work, then retry")
+        _error(str(exc), hint="Fix what is named above (the operator guide: docs/OPERATOR.md), then retry")
         code = int(Exit.USAGE)
     except KeyboardInterrupt:
         code = int(Exit.INTERRUPTED)
