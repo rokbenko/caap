@@ -7,6 +7,7 @@ Everything here was produced on 2 December 2026 by CaaP's own commands, in simul
 | [`nemotron-default-reasoning`](nemotron-default-reasoning) | Nemotron 3.5 Super VL on Nebius Token Factory, default reasoning, as a live agent and as the author of a policy | [report](nemotron-default-reasoning/20261202-115149-pick_place_bowl/REPORT.md), [policy](nemotron-default-reasoning/20261202-115149-pick_place_bowl/policy_final.py) |
 | [`nemotron-reasoning-off`](nemotron-reasoning-off) | the same model with reasoning off | [report](nemotron-reasoning-off/20261202-120222-pick_place_bowl/REPORT.md), [policy](nemotron-reasoning-off/20261202-120222-pick_place_bowl/policy_final.py) |
 | [`claude-sonnet-5.5`](claude-sonnet-5.5) | Claude Sonnet 5.5, a closed model, for comparison only | [report](claude-sonnet-5.5/20261202-114250-pick_place_bowl/REPORT.md), [policy](claude-sonnet-5.5/20261202-114250-pick_place_bowl/policy_final.py) |
+| [`held-out`](held-out) | eight policies on fifty placements no loop has seen, one line per episode | [the table below](#held-out-placements) |
 | [`supervisor`](supervisor) | the policy of `nemotron-reasoning-off` on fifty new placements with the supervisor behind it | [every takeover, turn by turn](supervisor/takeovers.md) |
 | [`other-task-example`](other-task-example) | five more loops with a prompt that never shows this task | [the change to the prompt](other-task-example/prompt.patch) |
 
@@ -30,6 +31,8 @@ caap sim run <policy> --seeds 50 --seed-start 100 --speed-scale 0.5
 | `other-task-example/claude` | 10 of 10 | 49 of 50 | 18.3 s |
 | `other-task-example/nemotron-off-2` | 9 of 10 | 41 of 50 | 19.2 s |
 | `other-task-example/nemotron-off-3` | 9 of 10 | 41 of 50 | 16.9 s |
+
+Every episode on the new placements is in [`held-out`](held-out), one file per policy and one line per placement. The example and the baseline did not come out of a loop, so their runs on placements 0 to 9 are there too, with the text of the example. The other scores on placements 0 to 9 are in the reports of the loops.
 
 ## A prompt that never shows this task
 

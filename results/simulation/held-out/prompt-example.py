@@ -1,0 +1,57 @@
+import math
+
+PARAMS = {
+    "hover_z": 0.08,    # m above the cube while approaching
+    "grasp_z": 0.015,   # m, tool height when the gripper closes
+    "lift_z": 0.12,     # m, carry height
+    "t_approach": 1.2,  # s
+    "t_descend": 0.8,
+    "t_lift": 0.8,
+    "t_transport": 1.5,
+    "grip_force": 60.0,
+    "x_off": 0.0,       # corrections for sim-to-real differences, tuned from feedback
+    "y_off": 0.0,
+}
+
+
+def go(s, waypoints):
+    """plan(), repair a refusal at most twice by giving every step more time, then execute."""
+    for _ in range(3):
+        plan = s.plan(waypoints)
+        if plan.ok:
+            return s.execute(plan)
+        s.log(f"plan refused: {plan}")
+        if plan.reason == "too_fast":
+            waypoints = [(x, y, z, yaw, t * 1.4, g) for (x, y, z, yaw, t, g) in waypoints]
+    return False
+
+
+def run(s):
+    s.mark("detect")
+    if not s.look():
+        return "failed: no cube in view from the look pose"
+    s.mark("approach")
+    cube = s.refine_cube(PARAMS["hover_z"])
+    if cube is None:
+        return "failed: refine_cube lost the cube"
+    x = cube[0] + PARAMS["x_off"]
+    y = cube[1] + PARAMS["y_off"]
+    yaw = cube[2]
+    s.mark("grasp")
+    if not go(s, [(x, y, PARAMS["grasp_z"], yaw, PARAMS["t_descend"], 0)]):
+        return "failed: descent refused"
+    s.close_gripper(PARAMS["grip_force"])
+    if not s.is_holding():
+        return "failed: the gripper closed on nothing"
+    s.mark("lift")
+    if not go(s, [(x, y, PARAMS["lift_z"], yaw, PARAMS["t_lift"], 1)]):
+        return "failed: lift refused"
+    s.mark("transport")
+    bx, by = s.bowl_pose()
+    if not go(s, [(bx, by, PARAMS["lift_z"], 0.0, PARAMS["t_transport"], 1)]):
+        return "failed: transport refused"
+    s.mark("release")
+    s.open_gripper()
+    s.mark("home")
+    s.go_home()
+    return "done" if s.cube_in_bowl() else "failed: the cube is not in the bowl"
