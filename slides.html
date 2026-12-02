@@ -210,6 +210,15 @@ a.src:hover,.links a:hover{text-decoration:underline;text-underline-offset:5px}
 .bt td.tx,.bt.tx td{font-family:var(--sans);letter-spacing:0;word-spacing:0;white-space:normal}
 .bt td.tx{font-size:36px;line-height:1.2}
 .bt.xl{font-size:68px;margin-top:60px}.bt.xl th,.bt.xl td{padding:36px 30px 40px 0}
+.kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;margin-top:38px}
+.kpi .k{border:4px solid var(--green);border-radius:20px;padding:22px 24px 24px;text-align:center}
+.kpi .k span{font-size:30px;color:var(--muted)}
+.kpi .k b{display:block;font-size:168px;line-height:1;font-weight:720;letter-spacing:-.04em;color:var(--green);margin:6px 0 4px}
+.kpi .k p{font-size:40px;font-weight:620;margin:0 0 8px}
+.kpi .k small{display:block;font-size:29px;line-height:1.32;color:var(--muted)}
+.kpi2{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;margin-top:26px}
+.kpi2 p{font-size:31px;line-height:1.28;color:var(--muted);text-align:center;margin:0}
+.kpi2 b{display:block;font-size:44px;font-weight:660;color:var(--text)}
 .bt.xs{font-size:36px;margin-top:22px}.bt.xs th,.bt.xs td{padding:11px 28px 13px 0}
 .bt.xs thead th{font-size:25px;padding:0 28px 12px 0}
 .bt.xs tbody th{white-space:nowrap}.bt.xs th small{font-size:24px;margin-top:4px}
@@ -371,20 +380,21 @@ var slides = [
         <a class="src" target="_blank" rel="noopener" href="https://www.bitkom.org/Presse/Presseinformation/Erstmals-nutzt-Mehrheit-Unternehmen-KI">Bitkom, 14 September 2026, 343 companies</a></div>
     </div></div>` },
 
-  { win: [30, 75], cls: 'sT', chip: CHIPS.adv, html: `
+  { win: [30, 60], cls: 'sT', chip: CHIPS.adv, html: `
     <h2 class="h">Live LLM against<br><span class="am">the CaaP file Nemotron wrote.</span></h2>
-    <table class="bt xs"><thead><tr><th>Model</th><th>Who decides<br>at run time</th><th>Success</th><th>Time per success</th><th>LLM calls</th><th>LLM cost</th><th>Writing the file,<br>once</th></tr></thead><tbody>
-      <tr class="top"><th rowspan="2">Nemotron 3.5 Super VL <small>default reasoning</small></th><td class="w">live LLM</td><td>6 of 10</td><td>75.4 s</td><td>6.9</td><td>$0.033</td><td>none</td></tr>
-      <tr class="hi"><td class="w">CaaP file</td><td><b>9 of 10</b></td><td><b>17.6 s</b></td><td><b>0</b></td><td>$0</td><td>10.7 min, $0.10</td></tr>
-      <tr class="top"><th rowspan="2">Nemotron 3.5 Super VL <small>reasoning off</small></th><td class="w">live LLM</td><td class="bad">0 of 10</td><td class="bad">no success</td><td>10</td><td>$0.008</td><td>none</td></tr>
-      <tr class="hi"><td class="w">CaaP file</td><td><b>9 of 10</b></td><td><b>13.2 s</b></td><td><b>0</b></td><td>$0</td><td>1.8 min, $0.02</td></tr>
-      <tr class="top q"><th rowspan="2">Claude Sonnet 5.5 <small>closed, for comparison</small></th><td class="w">live LLM</td><td>10 of 10</td><td>21.1 s</td><td>3.7</td><td>$0.033</td><td>none</td></tr>
-      <tr class="q"><td class="w">CaaP file</td><td>10 of 10</td><td>12.3 s</td><td>0</td><td>$0</td><td>1.8 min, $0.16</td></tr>
-    </tbody></table>
-    <p class="arm"><b>On the physical arm:</b> 3 of 6 runs, 3 of 4 after one adjustment. A paper ball into a cup, 15 s, no model call.</p>
-    <p class="foot">Simulation, one task, ten episodes, one run per row.</p>` },
+    <div class="kpi">
+      <div class="k"><span>Speed</span><b>4.3x</b><p>faster</p><small>live LLM 75.4 s<br>CaaP 17.6 s</small></div>
+      <div class="k"><span>Cost per run</span><b>$0</b><p>at run time</p><small>live LLM $0.033<br>$32.57 per 1,000 runs</small></div>
+      <div class="k"><span>LLM calls</span><b>0</b><p>at run time</p><small>live LLM 6.9 per run<br>48,100 tokens per run</small></div>
+    </div>
+    <div class="kpi2">
+      <p><b>9 of 10</b> successful, live LLM 6 of 10</p>
+      <p><b>10.7 min, $0.10</b> to write the file, once</p>
+      <p><b>4 runs</b> to earn back the cost, 12 the time</p>
+    </div>
+    <p class="foot">Nemotron 3.5 Super VL with its default reasoning against the file it wrote. Simulation, one task, ten episodes each.</p>` },
 
-  { win: [75, 165], cls: 's3', chip: CHIPS.value + ' · ' + CHIPS.demo, html: `
+  { win: [60, 150], cls: 's3', chip: CHIPS.value + ' · ' + CHIPS.demo, html: `
     <h2 class="t">One sentence in. One Python file out.</h2>
     <div class="demo">
       <div class="clip c0"><div class="cap"><b>Steering live</b><span>simulator, recorded today</span></div><video muted playsinline preload="auto" data-k="k0" data-src="media/agent_clip.mp4"></video></div>
@@ -404,30 +414,34 @@ var slides = [
       return '<div class="v ' + (v === last ? 'fin' : v.state === 'accepted' ? 'yes' : 'no') + '"><div class="n">' + v.score + '<span>v' + v.n + '</span></div><div class="pips">' + pips + '</div><em>' + (v === last ? 'final file' : v.state) + '</em></div>';
     }).join('')}</div>` },
 
-  { win: [165, 208], cls: 'sT', chip: CHIPS.tech, html: `
+  { win: [150, 190], cls: 'sT', chip: CHIPS.adv, html: `
+    <h2 class="h">The same model,<br><span class="am">used both ways.</span></h2>
+    <table class="bt xs"><thead><tr><th>Model</th><th>Who decides<br>at run time</th><th>Success</th><th>Time per success</th><th>LLM calls</th><th>LLM cost</th><th>Writing the file,<br>once</th></tr></thead><tbody>
+      <tr class="top"><th rowspan="2">Nemotron 3.5 Super VL <small>default reasoning</small></th><td class="w">live LLM</td><td>6 of 10</td><td>75.4 s</td><td>6.9</td><td>$0.033</td><td>none</td></tr>
+      <tr class="hi"><td class="w">CaaP file</td><td><b>9 of 10</b></td><td><b>17.6 s</b></td><td><b>0</b></td><td>$0</td><td>10.7 min, $0.10</td></tr>
+      <tr class="top"><th rowspan="2">Nemotron 3.5 Super VL <small>reasoning off</small></th><td class="w">live LLM</td><td class="bad">0 of 10</td><td class="bad">no success</td><td>10</td><td>$0.008</td><td>none</td></tr>
+      <tr class="hi"><td class="w">CaaP file</td><td><b>9 of 10</b></td><td><b>13.2 s</b></td><td><b>0</b></td><td>$0</td><td>1.8 min, $0.02</td></tr>
+      <tr class="top q"><th rowspan="2">Claude Sonnet 5.5 <small>closed, for comparison</small></th><td class="w">live LLM</td><td>10 of 10</td><td>21.1 s</td><td>3.7</td><td>$0.033</td><td>none</td></tr>
+      <tr class="q"><td class="w">CaaP file</td><td>10 of 10</td><td>12.3 s</td><td>0</td><td>$0</td><td>1.8 min, $0.16</td></tr>
+    </tbody></table>
+    <p class="arm"><b>On the physical arm:</b> 3 of 6 runs, 3 of 4 after one adjustment. A paper ball into a cup, 15 s, no model call.</p>
+    <p class="foot">Simulation, one task, ten episodes, one run per row.</p>` },
+
+  { win: [190, 250], cls: 'sT', chip: CHIPS.tech + ' · ' + CHIPS.resp, html: `
     <h2 class="h">What leaves the building?</h2>
     <table class="bt tx"><thead><tr><th></th><th>Live agent on a closed API</th><th>CaaP, Nemotron on<br>Nebius Token Factory</th><th>CaaP, Nemotron on<br>your own server</th></tr></thead><tbody>
       <tr><th>While the program is written</th><td>no program exists in advance</td><td>the task, test results and pictures</td><td>nothing</td></tr>
       <tr class="hi"><th>While the robot works</th><td class="bad">a camera picture on every turn</td><td>nothing</td><td>nothing</td></tr>
       <tr><th>When it gets stuck</th><td>a camera picture on every turn</td><td>the file, the log and a picture</td><td>nothing</td></tr>
-      <tr class="lo"><th>What I ran today</th><td>simulation</td><td>simulation</td><td>the whole loop with every outside connection blocked and a stand-in model</td></tr>
     </tbody></table>
-    <p class="foot">Nemotron 3.5 Super VL is an open-weights model: anyone can download it, change it and use it commercially. NVIDIA lists one RTX PRO 6000 or one H200 as enough for the 4-bit version.</p>` },
-
-  { win: [208, 252], cls: 'sT', chip: CHIPS.resp, html: `
-    <h2 class="h">It does not improvise. It stops, says why,<br><span class="mg">and a supervisor takes over.</span></h2>
-    ${hasSup ? `<table class="bt lg"><thead><tr><th>Fifty new placements</th><th>Success</th><th>Model calls</th></tr></thead><tbody>
-      ${L`<tr><th>The file alone</th><td>${of(sup.policy_success, sup.episodes)}</td><td>${D.zero}</td></tr>`}
-      ${L`<tr class="hm"><th>The file with its supervisor</th><td>${of(sup.with_supervisor, sup.episodes)}</td><td class="tx">only in the ${sup.takeovers} episodes that needed help</td></tr>`}
-    </tbody></table>` : ''}
     <div class="rules">
-      <p>A rescue never counts as a success of the file.</p>
+      <p>It does not improvise. It stops, says why, and a supervisor takes over.</p>
       <p>On the real arm a person presses a key first. Every time.</p>
       <p>Model code runs in a sandbox. No files, no network, no keys.</p>
     </div>
-    <p class="foot">${hasSup ? L`${sup.takeovers} takeovers, ${sup.rescued} rescued, ${usd(sup.usd_per_takeover)} each. ` : ''}The supervisor is the same open model. Simulation, one run.</p>` },
+    <p class="foot">Fifty new placements in simulation: the file alone 41 of 50, with its supervisor 49 of 50. A rescue never counts as a success of the file. Your own server: tested with every outside connection blocked and a stand-in model.</p>` },
 
-  { win: [252, 300], cls: 's7', chip: CHIPS.problem, html: `
+  { win: [250, 300], cls: 's7', chip: CHIPS.problem, html: `
     <h2 class="t">Written by a model you can own.<br><span class="am">Run with no model at all.</span></h2>
     <div class="cols">
       <div><h3>True today</h3><p>${D.real ? 'One task, built in one day. Physical arm: ' + D.real + ' runs with a file Nemotron wrote. The rest is simulation.' : 'One task, in simulation, built in one day.'}</p></div>
@@ -445,12 +459,10 @@ var NOTES = [
   [ 'This summer I talked to thirty businesses about AI. Every one of them asked me about privacy. Does our data leave the company?',
     'And it is not only my thirty. In Germany, two out of three companies that use AI name data protection as an obstacle, says Bitkom.',
     'I build robots. For a robot, today\'s honest answer is yes. A robot steered live by a cloud model sends a camera picture of your work cell out of the building. On every turn.' ],
-  [ 'This is the whole result in one table. Each model is used two ways, on the same task.',
-    'Nemotron steering live: 6 of 10, 75 seconds per success, about seven calls.',
-    'The file Nemotron wrote: 9 of 10, 17.6 seconds, zero calls.',
-    'With reasoning off the live LLM finishes 0 of 10. Its file still finishes 9 of 10.',
-    'Claude is the closed comparison. All of this is simulation.',
-    'On the physical arm the reasoning-off file worked in 3 of 6 runs, and in 3 of 4 after one adjustment, with no model call.' ],
+  [ 'The same model, used both ways. Nemotron steering live: six of ten, 75 seconds, about seven model calls.',
+    'The file it wrote: nine of ten, 17.6 seconds, zero calls.',
+    '4.3 times faster, because the robot stops waiting. And a run costs nothing.',
+    'Writing the file took eleven minutes and ten cents, once. After four runs it has earned back its cost. All of this is simulation.' ],
   [ 'So I changed the model\'s job. It does not steer. It writes. One sentence in, one Python file out. A simulator tests it, the model fixes what failed, and then the file runs alone. This is CaaP, Code as a Policy.',
     '[It plays by itself.]', 'This is a replay of today\'s run. Nemotron, on Nebius Token Factory, writes version one.',
     v1 ? L`It solves ${v1.score}. The simulator says why: too fast.` : '',
@@ -459,12 +471,16 @@ var NOTES = [
     '[Click: the arm.]', 'Now that same file on the real arm, filmed at real speed. A paper ball goes into a coffee cup in fifteen seconds. No model is called. It worked in three of six runs, and in three of four after one adjustment.',
     '[Click: the rescue.]', 'And when it gets stuck? The gripper closes on nothing. The file stops and says so. The supervisor takes over where the arm stopped. It writes a few lines and looks at the result. One move is refused as too fast. It gives that step more time. And it finishes. Four turns, 57 seconds, one and a half cents.',
     '[Click: next slide.]' ],
-  [ 'What leaves the building? Live agent on a closed API: a picture, on every turn. CaaP, while the robot works: nothing. The model sees data only while the file is written, or when it gets stuck.',
-    'Today that model ran on Nebius Token Factory. But its weights are open. One switch points CaaP at a server in your own building and refuses everything else.',
-    'I tested the whole loop with every outside connection blocked. The real model on my own server is next.' ],
-  [ 'A frozen file will meet something new. It does not improvise. It stops and says why. Then a supervisor takes over, the same open model.',
-    hasSup ? L`On fifty new placements the file finished ${of(sup.policy_success, sup.episodes)} alone and ${of(sup.with_supervisor, sup.episodes)} with its supervisor.` : '',
-    'A rescue never counts as a success of the file. The supervisor\'s code is new, so on the real arm a person presses a key first, every time. And all model code runs in a sandbox with no files, no network and no keys.' ],
+  [ 'This is the whole result in one table. Each model is used two ways, on the same task.',
+    'Nemotron steering live: 6 of 10, 75 seconds per success, about seven calls.',
+    'The file Nemotron wrote: 9 of 10, 17.6 seconds, zero calls.',
+    'With reasoning off the live LLM finishes 0 of 10. Its file still finishes 9 of 10.',
+    'Claude is the closed comparison. All of this is simulation.',
+    'On the physical arm the reasoning-off file worked in 3 of 6 runs, and in 3 of 4 after one adjustment, with no model call.' ],
+  [ 'What leaves the building? Live agent on a closed API: a picture, on every turn. CaaP, while the robot works: nothing.',
+    'Today the model ran on Nebius Token Factory. But its weights are open. One switch points CaaP at a server in your own building and refuses everything else. I tested the whole loop with every outside connection blocked. The real model on my own server is next.',
+    'And when the file meets something new, it does not improvise. It stops and says why. Then a supervisor takes over, the same open model. On fifty new placements the file finished 41 alone and 49 with its supervisor.',
+    'On the real arm a person presses a key first, every time. And all model code runs in a sandbox with no files, no network and no keys.' ],
   [ D.real ? 'True today: one task, built in one day, ' + D.real + ' runs on the physical arm, the rest in simulation.' : 'True today: one task, in simulation, built in one day.',
     D.real ? 'Next: more runs on the arm, Nemotron on a server I own, and a second task.' : 'Next: the physical arm, Nemotron on a server I own, and a second task.',
     'Will companies pay? I believe so, per robot cell. That is a hypothesis. So my ask is simple. If you know a manufacturer or an integrator who may not send pictures out of the building, introduce me. I want three pilot cells.',
