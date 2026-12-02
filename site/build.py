@@ -1,9 +1,9 @@
-"""Write site/data.js: every number the page and the slides show, read from measured reports. Nothing is typed by hand.
+"""Write site/data.js: every number the page shows, read from measured reports. Nothing is typed by hand.
 
     python site/build.py                         # the simulation results in results/simulation
     python site/build.py runs/<the loop run>     # the same plus the run with the trials on the real arm
 
-The pages are plain HTML and read `window.CAAP`. Publish with:  git subtree push --prefix site origin gh-pages"""
+The page is plain HTML and reads `window.CAAP`. Publish with:  git subtree push --prefix site origin gh-pages"""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ FACTS = {  # the only numbers that are not ours, each with its source
 
 
 def slim(report: dict[str, Any]) -> dict[str, Any]:
-    """What the pages need. The per-episode rows stay in the repository."""
+    """What the page needs. The per-episode rows stay in the repository."""
     out = {k: report.get(k) for k in ("generated_at", "task", "synthesis", "policy", "agent", "compare", "models", "supervisor")}
     path = str((out.get("policy") or {}).get("path") or "")
     if "runs/" in path:  # never the folder on somebody's machine

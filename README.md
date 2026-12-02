@@ -19,7 +19,7 @@ One sentence in, one Python file out. An LLM writes the file, a simulator tests 
 [![LLM calls by the policy: 0](https://img.shields.io/badge/LLM%20calls%20by%20the%20policy-0-111111)](#where-the-model-sits)
 [![Supervisor: Nemotron 3.5 Super VL](https://img.shields.io/badge/supervisor-Nemotron%203.5%20Super%20VL-A21CAF)](#when-the-policy-gets-stuck)
 
-**[Product page](https://rokbenko.github.io/caap/)** · **[Slides](https://rokbenko.github.io/caap/slides.html)** · **[The idea](#the-idea)** · **[Privacy](#what-leaves-the-building)** · **[How it works](#how-it-works)** · **[Supervisor](#when-the-policy-gets-stuck)** · **[Results](#results)** · **[Quickstart](#quickstart)** · **[On a real arm](#on-a-real-arm)** · **[Safety](#safety)** · **[Limits](#limits)** · **[Credits](#credits-and-prior-work)**
+**[Product page](https://rokbenko.github.io/caap/)** · **[The idea](#the-idea)** · **[Privacy](#what-leaves-the-building)** · **[How it works](#how-it-works)** · **[Supervisor](#when-the-policy-gets-stuck)** · **[Results](#results)** · **[Quickstart](#quickstart)** · **[On a real arm](#on-a-real-arm)** · **[Safety](#safety)** · **[Limits](#limits)** · **[Credits](#credits-and-prior-work)**
 
 <img src="docs/assets/arm.gif" width="720" alt="A phone video of the physical SO-101 arm running the file Nemotron wrote, which picks up a paper ball and drops it into a cut-down coffee cup. Real time at 1x speed with a running clock, one take. The policy's recorded time was 15.1 seconds, and it called no model.">
 
@@ -581,7 +581,7 @@ caap/
 config/        models, limits, taught poses, camera, the task
 policies/      a baseline policy written outside the loop
 results/       the reports and policies behind the numbers on this page, simulation and physical arm
-site/          the product page and the slides, plain HTML with the measured numbers in data.js
+site/          the product page, plain HTML with the measured numbers in data.js
 docs/          operator guide, runbook, frozen interfaces
 tests/         more than 1,200 tests. None of them needs a robot, a key or a network
 ```

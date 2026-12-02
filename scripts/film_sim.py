@@ -1,4 +1,4 @@
-"""Two short films from the simulator for the page and the slides. No model is called and no connection is opened.
+"""Two short films from the simulator for the product page. No model is called and no connection is opened.
 
     python scripts/film_sim.py policy    # site/media/sim_policy.mp4: the file Nemotron wrote, alone
     python scripts/film_sim.py rescue    # site/media/sim_rescue.mp4: the recorded takeover of placement 126

@@ -1,8 +1,8 @@
-# Runbook: from a taught arm to the submission
+# Runbook: from a taught arm to a report
 
 For the human at the table. Commands run in `D:\Development\caap` with the venv active
 (`D:\venv\caap\Scripts\Activate.ps1`). Agents never run `caap robot ...`, `caap real ...` or
-`caap baseline agent --backend real`. Code freeze 14:00, submit by 14:50.
+`caap baseline agent --backend real`.
 
 ## 0. The model answers
 
@@ -60,8 +60,8 @@ The full loop with real trials (you reset and judge each trial):
 caap run --task pick_place_bowl --coder nemotron_super_vl_nebius:none --phases correctness,real,speed --real-trials 5 --speed-iters 4 --budget-usd 5 --speed-scale 0.5
 ```
 
-If a call fails with HTTP 529 "System is overloaded" (shared hackathon capacity), the run retries it up
-to six times by itself; start the command again if it still gives up.
+If a call fails with HTTP 529 "System is overloaded", the run retries it up to six times by itself; start
+the command again if it still gives up.
 
 The run directory (`runs\<time>-pick_place_bowl\`) holds `policy_vN.py`, `policy_final.py`,
 `events.jsonl`, `llm.jsonl`, `episodes.jsonl`, `run_summary.json`. The lessons file `memory\notes.md`
@@ -103,27 +103,20 @@ caap report runs\<time>-pick_place_bowl --compare --md --json-report
 The report finds the trials of section 4 by itself: every `caap real run` of exactly this policy file
 counts, the failed trials too, and takeovers get their own section. A changed file is another policy.
 
-`REPORT.md` and `report.json` are written next to the run. Every number on the page, the slides, the
-README and the form comes from them.
+`REPORT.md` and `report.json` are written next to the run. Every number on the page and in the README
+comes from them.
 
-The page and the slides are plain HTML in `site/`. They read their numbers from `site/data.js`:
+The page is plain HTML in `site/`. It reads its numbers from `site/data.js`:
 
 ```text
-python siteuild.py runs\<time>-pick_place_bowl     # with the trials on the arm, without the argument: simulation only
+python site\build.py runs\<time>-pick_place_bowl      # with the trials on the arm, without the argument: simulation only
 git add site && git commit -m "Site: results from the arm"
-powershell -File scripts\publish_site.ps1             # https://rokbenko.github.io/caap/ and .../slides.html
+powershell -File scripts\publish_site.ps1             # https://rokbenko.github.io/caap/
 ```
 
 ## 7. Capture while it runs
 
 Screen-record the terminal during sections 3 and 4 (Windows: Win+Alt+R), and film the arm with a
 phone during section 4 and, if you have time, the agent on the arm. `scripts\make_media.ps1` turns
-clips into the MP4 and poster the page and the slides look for (`site/media/policy_run.mp4` and
-`site/media/agent_clip.mp4`). Without them the page hides the videos and the slides show the replay.
-
-## Freeze checklist (14:00)
-
-- [ ] `python -m pytest -q` is green; `git status` is clean; `git push`.
-- [ ] `runs\...\policy_final.py` copied to `policies\final.py` and committed.
-- [ ] `REPORT.md` and `report.json` written from the final run; README results section filled from them.
-- [ ] Fresh clone check: `git clone`, `uv pip install -e .`, `caap sim run policies\final.py`.
+clips into the MP4 and poster the page looks for (`site/media/policy_run.mp4` and
+`site/media/agent_clip.mp4`). Without them the page hides the videos.

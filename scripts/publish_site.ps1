@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Publish the committed folder site/ to GitHub Pages: https://rokbenko.github.io/caap/ and /slides.html
+  Publish the committed folder site/ to GitHub Pages: https://rokbenko.github.io/caap/
 
 .DESCRIPTION
   Splits the history of site/ off the current branch and pushes it to the branch gh-pages. Only what is

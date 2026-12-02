@@ -22,8 +22,8 @@
   Output base name, letters, digits, '_' and '-' only. Use policy_run or agent_clip.
 
 .PARAMETER OutDir
-  Output folder (created if missing). Default: <repo root>\site\media, where the page and the
-  slides look for it.
+  Output folder (created if missing). Default: <repo root>\site\media, where the page looks
+  for it.
 
 .PARAMETER Force
   Overwrite existing output files.
