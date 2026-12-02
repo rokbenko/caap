@@ -461,7 +461,7 @@ footer a{color:var(--text)}
       <span class="tag" data-when="sim">Simulation</span>
       <p data-when="sim">All numbers on this page are from simulation, with one task and one run per row. The physical arm is next. <a data-repo="/tree/main/results/simulation" href="https://github.com/rokbenko/caap/tree/main/results/simulation">Every run is in the repository.</a></p>
       <span class="tag" data-when="real" hidden>Physical arm</span>
-      <p data-when="real" hidden><b data-real="score"></b> trials on the physical arm succeeded. All other numbers on this page are from simulation, with one task and one run per row. <a data-repo="/tree/main/results/simulation" href="https://github.com/rokbenko/caap/tree/main/results/simulation">Every run is in the repository.</a></p>
+      <p data-when="real" hidden>On the physical SO-101 arm a file Nemotron wrote put a paper ball into a coffee cup in <b data-real="score"></b> runs, and in 2 of 3 after I loosened one grip limit in my arm code and left the file unchanged. 15 s each, no model call, on one taught spot, judged by me. Every other number on this page is from simulation. <a data-repo="/tree/main/results" href="https://github.com/rokbenko/caap/tree/main/results">Every run is in the repository.</a></p>
     </div>
     <noscript><p class="note">This page reads its numbers with JavaScript. Without it you can read the same results in the README on GitHub.</p></noscript>
     <figure class="film" id="film-top" hidden></figure>
@@ -1092,7 +1092,7 @@ block(() => {
   }
   if (s && s.backend === "real" && s.takeovers > 0) more.push(`The supervisor was called ${s.takeovers === 1 ? "once" : s.takeovers + " times"} and finished the task ${s.rescued === 1 ? "once" : s.rescued + " times"}. That does not count for the policy.`);
   $("real-block").append(el("p", { class: "big" }, of(p.real_success, p.real_total)),
-    el("div", {}, el("p", {}, "trials of the policy succeeded on the physical arm. A person judged each one."), more.length ? el("p", {}, more.join(" ")) : null));
+    el("div", {}, el("p", {}, "runs of a file Nemotron wrote succeeded on the physical arm, and 2 of 3 after I loosened one grip limit in my arm code. The file was not changed. A paper ball and a coffee cup on one taught spot, 15 s per success, judged by me."), more.length ? el("p", {}, more.join(" ")) : null));
   show("real-block");
 });
 
