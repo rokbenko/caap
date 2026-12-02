@@ -62,6 +62,7 @@ DEFAULT_POSES: dict[str, list[float]] = {
 }
 
 LOOK_SETTLE_S = 0.4  # image settle time after arriving at the LOOK pose
+JAWS_SETTLE_S = 1.5  # the longest extra wait for real jaws to stand still after a gripper command
 HOVER_SETTLE_S = 0.25
 _GRIPPER_VMAX_PCT_S = 450.0  # same as caap.kinematics.GRIPPER_VMAX_PCT_S
 _DEFAULT_LIMITS = {
@@ -287,6 +288,18 @@ class Skills:
             row[5] = cur[5] + s * (tgt[5] - cur[5])
             self._send(row)
 
+    def _settle_jaws(self) -> None:
+        """A real gripper arrives well after its command. A lift that starts on time would start before the
+        cube is squeezed, and is_holding() would say yes while empty jaws are still closing. So wait until the
+        backend says that they stand still. The simulator has no `jaws_moving` and keeps its timing."""
+        moving = getattr(self.backend, "jaws_moving", None)
+        if not callable(moving):
+            return
+        for _ in range(int(JAWS_SETTLE_S / self.dt)):
+            if moving() is not True:
+                return
+            self._hold(self.dt)
+
     def _cmd_or_observed(self) -> list[float]:
         return list(self._last_cmd) if self._last_cmd is not None else self._observed()
 
@@ -438,6 +451,7 @@ class Skills:
         self._open_pct = width
         self._move_gripper(width, duration)
         self._hold(0.1)
+        self._settle_jaws()
 
     def close_gripper(self, force_pct: float = 60.0, duration: float = 0.4) -> float:
         """Close until contact or the force limit. Returns the final opening: a small value means
@@ -447,6 +461,7 @@ class Skills:
             set_force(float(force_pct))
         self._move_gripper(0.0, duration)
         self._hold(0.15)
+        self._settle_jaws()
         opening = self._observed()[5]
         if self._grasp_opening is None:
             self._grasp_opening = opening

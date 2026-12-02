@@ -38,6 +38,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,6 +58,7 @@ PINNED_ADAPTER = "0.34.0"
 """quackd-lerobot version whose private ``_send``/``_loop_read``/``_call`` this module relies on."""
 POSE_NAMES: tuple[str, ...] = ("home", "look", "bowl", "check")
 NOMINAL_DT = 0.02
+JAWS_WINDOW_S, JAWS_STILL = 0.1, 0.8  # the jaws stand still when they moved less than this (0 to 100) in this time
 GRIPPER_SPEED = 250.0
 """Gripper units per second at speed scale 1.0 (it is 0..100, not degrees)."""
 DEFAULT_REST_STEP_DEG = 5.0
@@ -443,6 +445,7 @@ class RealBackend:
         self.last_trip: SafetyTrip | None = None
         self.gripper_at_grasp: float | None = None
         self.xy_offset_cm: tuple[float, float] | None = None
+        self._jaws: deque[tuple[float, float]] = deque(maxlen=25)  # (time, opening) of the last control ticks
         self._holding_prev = False  # grip history for cube_in_bowl(): see _track_grip()
         self._held_seen = False
         self._release_xy: tuple[float, float] | None = None
@@ -774,6 +777,7 @@ class RealBackend:
                     raise self.safety.trip(f"serial: {_one_line(exc)}", "serial") from exc
                 self._obs_t = self._clock()
                 self._deadline = deadline if self._obs_t <= deadline + self.dt else self._obs_t
+                self._jaws.append((self._obs_t, float(self._obs[GRIPPER])))
                 self._track_grip(cmd, self._obs)
         except SafetyTrip as trip:
             self._on_trip(trip)
@@ -1046,6 +1050,17 @@ class RealBackend:
         half_y = max(float(inner[1]) / 2.0 - cube / 2.0, 0.02)
         rx, ry = self._release_xy
         return abs(rx - bx) <= half_x and abs(ry - by) <= half_y
+
+    def jaws_moving(self) -> bool:
+        """Are the jaws still on their way? True while the opening changed by JAWS_STILL or more over the last
+        JAWS_WINDOW_S of control ticks. Skills waits for False before it reads or uses a grip."""
+        if not self._jaws:
+            return False
+        newest_t, newest = self._jaws[-1]
+        for t, opening in reversed(self._jaws):
+            if newest_t - t >= JAWS_WINDOW_S:
+                return abs(newest - opening) >= JAWS_STILL
+        return True  # not watched for long enough yet
 
     def is_holding(self) -> bool:
         """The gripper closed on something: its opening is inside the holding band, it stopped
