@@ -390,11 +390,18 @@ class SafetyLayer:
         self._last_cmd = {j: float(observed[j]) for j in JOINTS}
         self._over_since = None
 
-    def rearm(self, observed: Mapping[str, float] | None = None) -> None:
-        """Clear a trip. Only operator-facing code calls this, after the pose was held."""
+    def rearm(self, observed: Mapping[str, float] | None = None, *, only: str | None = None) -> None:
+        """Clear a trip. Only operator-facing code calls this, after the pose was held.
+
+        ``only`` names the ONE reason that may be cleared (a supervisor may continue after ``timeout`` and
+        after nothing else). Any other latched stop is raised again, and an e-stop press or a Ctrl-C that
+        came meanwhile stays counted: the next tick stops on it."""
+        if only is None:
+            self._sigint.clear()
+            self.estop.reset()
+        elif self.stopped is not None and self.stopped.reason != only:
+            raise self.stopped
         self.stopped = None
-        self._sigint.clear()
-        self.estop.reset()
         self._over_since = None
         self._last_cmd = None
         self.paused = False
