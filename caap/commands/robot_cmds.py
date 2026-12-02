@@ -757,16 +757,326 @@ def robot_look(
     raise typer.Exit(code)
 
 
+# ---------------------------------------------------------------------------------------- calib bg
+BG_FRAMES = 5
+BG_DIR = "calib"
+
+
+def _parse_rect(text: str) -> list[int]:
+    try:
+        u0, v0, u1, v1 = (int(float(v)) for v in text.replace(";", ",").split(","))
+    except ValueError:
+        raise typer.BadParameter("give four pixel numbers: u0,v0,u1,v1") from None
+    if not (u0 < u1 and v0 < v1 and min(u0, v0) >= 0):
+        raise typer.BadParameter("the rectangle needs u0 < u1, v0 < v1 and no negative numbers")
+    return [u0, v0, u1, v1]
+
+
 @calib_app.command("bg")
-def calib_bg(ctx: typer.Context) -> None:
-    """Store an empty-table frame at the LOOK pose for background subtraction."""
-    not_built(ctx, "calib bg", "S3 robot: after the first-contact milestone")
+def calib_bg(
+    ctx: typer.Context,
+    bowl: Annotated[
+        bool,
+        typer.Option("--bowl/--no-bowl", help="Also store the empty bowl at the CHECK pose (the bowl check needs it)."),
+    ] = True,
+    bowl_roi: Annotated[
+        Optional[str],
+        typer.Option("--bowl-roi", help="Bowl rectangle in pixels at the CHECK pose, u0,v0,u1,v1. Default: the middle 70 percent."),
+    ] = None,
+    reset_roi: Annotated[bool, typer.Option("--reset-roi", help="Overwrite the spawn region of interest in camera.yaml.")] = False,
+    speed_scale: Annotated[Optional[float], typer.Option("--speed-scale", help="1.0 = full speed. Default 0.5.")] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask before moving.")] = False,
+) -> None:
+    """Store the empty table at LOOK (and the empty bowl at CHECK): the reference for the detector.
+
+    The table must be EMPTY: no cube, an empty bowl, nothing of yours in view, the gripper open as
+    taught. Takes 5 pictures at each pose and keeps their per-pixel median. Writes `background`,
+    `roi`, `bowl_background` and `bowl_roi` into config/camera.yaml and the images into config/calib/.
+    """
+    from caap.backend_real import save_yaml_keys
+    from caap.perception import DetectorParams, default_bowl_polygon, default_roi, frame_stats, median_frame, save_image
+
+    opts = get_opts(ctx)
+    out = Out(opts)
+    kb = _keyboard()
+    rect = _parse_rect(bowl_roi) if bowl_roi else None
+    backend = _make_backend(opts, out, speed_scale=_check_speed(speed_scale))
+    if backend.poses.get("look") is None:
+        out.error("LOOK is not taught yet. Run: caap robot teach --name look")
+        raise typer.Exit(int(Exit.USAGE))
+    out.say(
+        "The table must be EMPTY: take the cube away, empty the bowl, keep your hands and tools out of view. "
+        "The gripper stays open as taught."
+    )
+
+    def take(b: Any, label: str) -> Any:
+        frames = []
+        for i in range(BG_FRAMES):
+            frame = b.capture_fresh(settle_s=LOOK_SETTLE_S if i == 0 else 0.15)
+            if frame is None:
+                raise _CameraGone(f"the camera gave no fresh frame ({b.camera_error or 'stale'}) at {label}")
+            frames.append(frame)
+        image = median_frame(frames)
+        stats = frame_stats(image)
+        if stats.black:
+            raise _CameraGone(f"the {label} frame is black (wrong CAAP_CAMERA index, a lens cap, or the camera is starting)")
+        return image, stats
+
+    def body(b: Any) -> dict[str, Any]:
+        look = b.poses["look"]
+        plan = b.describe_move(look)
+        _print_plan(out, plan, "Move to LOOK")
+        if plan["violations"]:
+            for v in plan["violations"]:
+                out.error(v)
+            return {"exit_code": int(Exit.USAGE)}
+        _confirm(out, kb, yes, "The arm will move to LOOK and take 5 pictures of the EMPTY table.")
+        b.move_joints(look)
+        try:
+            image, stats = take(b, "LOOK")
+        except _CameraGone as exc:
+            out.error(str(exc))
+            return {"exit_code": int(Exit.HARDWARE)}
+        calib_dir = b.cfg.config_dir / BG_DIR
+        save_image(calib_dir / "background.png", image)
+        keys: dict[str, Any] = {"background": f"{BG_DIR}/background.png"}
+        if reset_roi or not b.cfg.camera.get("roi"):
+            keys["roi"] = default_roi(stats.width, stats.height)
+        out.say(
+            f"Stored the empty table: {stats.width}x{stats.height}, mean brightness {stats.mean:.0f}, "
+            f"region of interest {keys.get('roi', b.cfg.camera.get('roi'))}."
+        )
+        fields: dict[str, Any] = {"background": str(calib_dir / "background.png"), "width": stats.width, "height": stats.height}
+        if bowl:
+            if b.poses.get("check") is None:
+                out.warn("CHECK is not taught: no empty-bowl frame. Run `caap robot teach --name check`, then `caap calib bg` again.")
+            else:
+                check_plan = b.describe_move(b.poses["check"])
+                if check_plan["violations"]:
+                    for v in check_plan["violations"]:
+                        out.error(v)
+                    return {"exit_code": int(Exit.USAGE)}
+                out.say("Now the CHECK pose: the bowl must be EMPTY.")
+                b.move_joints(b.poses["check"])
+                try:
+                    bowl_image, bowl_stats = take(b, "CHECK")
+                except _CameraGone as exc:
+                    out.error(str(exc))
+                    return {"exit_code": int(Exit.HARDWARE)}
+                save_image(calib_dir / "bowl_empty.png", bowl_image)
+                polygon = (
+                    [[rect[0], rect[1]], [rect[2], rect[1]], [rect[2], rect[3]], [rect[0], rect[3]]]
+                    if rect
+                    else default_bowl_polygon(bowl_stats.width, bowl_stats.height)
+                )
+                keys["bowl_background"] = f"{BG_DIR}/bowl_empty.png"
+                keys["bowl_roi"] = polygon
+                keys["bowl_min_fraction"] = float(b.cfg.camera.get("bowl_min_fraction") or DetectorParams().bowl_min_fraction)
+                out.say(
+                    f"Stored the empty bowl: bowl region {polygon[0]} to {polygon[2]}; a cube is a change covering "
+                    f"{keys['bowl_min_fraction'] * 100:.1f} percent of it (edit bowl_roi and bowl_min_fraction in camera.yaml)."
+                )
+                fields["bowl_background"] = str(calib_dir / "bowl_empty.png")
+        path = save_yaml_keys(b.cfg.config_dir / "camera.yaml", keys)
+        b.reload_calibration()
+        out.say(f"Saved to {path}.")
+        out.say(f"Perception: {b.perception_text()} ({b.perception_why()}).")
+        out.say(f"Bowl check: {b.bowl_check_text()}.")
+        return {**fields, "perception": b.perception_text(), "bowl_check": b.bowl_check_text(), "path": str(path)}
+
+    code = _run_session(out, backend, body, command="calib bg", camera=True)
+    raise typer.Exit(code)
+
+
+class _CameraGone(Exception):
+    """The camera gave nothing usable during a calibration."""
+
+
+# ------------------------------------------------------------------------------------- calib spots
+SPOTS_TEXT = (
+    "Calibrating pixel -> table with taped spots. For each spot: (1) put the cube on a taped spot and\n"
+    "keep your hands clear: the arm is at LOOK and the camera finds the cube; (2) jog the OPEN jaws onto\n"
+    "the cube with the teach keys (torque stays on) and press Enter. Spread the spots over the whole\n"
+    "spawn box: the four corners and one off the middle, never three in a line. Do not push the cube\n"
+    "while the jaws go round it."
+)
 
 
 @calib_app.command("spots")
-def calib_spots(ctx: typer.Context) -> None:
-    """Fit pixel -> table xy (a plain affine) from the cube at 3-4 taped spots."""
-    not_built(ctx, "calib spots", "S3 robot: after the first-contact milestone")
+def calib_spots(
+    ctx: typer.Context,
+    spots: Annotated[int, typer.Option("--spots", min=5, max=8, help="How many spots (5 to 8). Default 5.")] = 5,
+    model: Annotated[str, typer.Option("--model", help="affine (default, needs 5 spots) or homography (needs 6 or more).")] = "affine",
+    speed_scale: Annotated[Optional[float], typer.Option("--speed-scale", help="Jog speed. Default 0.5.")] = None,
+) -> None:
+    """Fit pixel -> table from the cube at 5 taped spots; refuse to save above 8 mm leave-one-out error.
+
+    The operator puts the cube on a spot, the detector finds its pixel at LOOK, the operator jogs the
+    open jaws onto the cube and the forward kinematics xy of the jaw pocket is the table position
+    (typed ruler xy if kinematics is missing). The map is stored as `homography` (3x3; an affine
+    map has the last row 0 0 1) with the error report in config/camera.yaml. Needs `calib bg` first.
+    """
+    from datetime import datetime
+
+    from caap.backend_real import save_yaml_keys
+    from caap.perception import MAX_LOO_MM, MIN_SPOTS, MIN_TRIANGLE_MM2, fit_map, table_to_pixel
+
+    opts = get_opts(ctx)
+    out = Out(opts)
+    kb = _keyboard()
+    if model not in MIN_SPOTS:
+        out.error(f"--model must be one of {', '.join(MIN_SPOTS)}")
+        raise typer.Exit(int(Exit.USAGE))
+    if spots < MIN_SPOTS[model]:
+        out.error(f"the {model} map needs at least {MIN_SPOTS[model]} spots: use --spots {MIN_SPOTS[model]}")
+        raise typer.Exit(int(Exit.USAGE))
+    backend = _make_backend(opts, out, speed_scale=_check_speed(speed_scale))
+    if backend.poses.get("look") is None:
+        out.error("LOOK is not taught yet. Run: caap robot teach --name look")
+        raise typer.Exit(int(Exit.USAGE))
+    if not backend.perception().has_background:
+        out.error("There is no empty-table frame yet. Run: caap calib bg")
+        raise typer.Exit(int(Exit.USAGE))
+    out.say(SPOTS_TEXT)
+    out.say(TEACH_KEYS)
+
+    def body(b: Any) -> dict[str, Any]:
+        look = b.poses["look"]
+        per = b.perception()
+        records: list[dict[str, Any]] = []
+        size: tuple[int, int] | None = None
+        for i in range(1, spots + 1):
+            b.move_joints(look)
+            out.say(f"Spot {i} of {spots}: put the cube on a taped spot, hands clear, then press Enter (q stops).")
+            _wait_enter(b, kb, "Stopped: nothing saved.")
+            blob = None
+            for _attempt in range(3):
+                frame = b.capture_fresh(settle_s=LOOK_SETTLE_S)
+                if frame is None:
+                    out.error(f"The camera gave no fresh frame ({b.camera_error or 'stale'}).")
+                    return {"exit_code": int(Exit.HARDWARE)}
+                size = (frame.shape[1], frame.shape[0])
+                try:
+                    blob = per.find_blob(frame)
+                except ValueError as exc:
+                    out.error(str(exc))
+                    return {"exit_code": int(Exit.USAGE)}
+                if blob is not None:
+                    break
+                out.warn("No cube found in the region of interest. Check that it is on the table inside the camera's view.")
+                if _attempt < 2:
+                    _wait_enter(b, kb, "Stopped: nothing saved.")
+            if blob is None:
+                out.error("Still no cube found. Check `caap robot look`, the region of interest (roi in camera.yaml) and the lighting.")
+                return {"exit_code": int(Exit.FAILED)}
+            out.say(f"The camera sees the cube at pixel ({blob.u:.0f}, {blob.v:.0f}), {blob.area_px:.0f} px.")
+            out.say("Now jog the open jaws onto the cube and press Enter.")
+            joints = _jog_session(out, kb, b, check=_cube_height_check)
+            x, y, z = _tcp_xy(out, kb, joints)
+            records.append({"px": [round(blob.u, 2), round(blob.v, 2)], "xy": [round(x, 5), round(y, 5)], "z_m": z})
+            out.say(f"Spot {i}: pixel ({blob.u:.0f}, {blob.v:.0f}) <-> table ({x:.4f}, {y:.4f}) m.")
+
+        fit = fit_map([r["px"] for r in records], [r["xy"] for r in records], model, size)
+        out.table(
+            f"{fit.model} map from {len(records)} spots",
+            ["Spot", "Pixel", "Table x, y (m)", "Fit mm", "Leave-one-out mm"],
+            [
+                [
+                    i + 1,
+                    f"{r['px'][0]:.0f}, {r['px'][1]:.0f}",
+                    f"{r['xy'][0]:.4f}, {r['xy'][1]:.4f}",
+                    f"{fit.in_sample_mm[i]:.1f}",
+                    f"{fit.loo_mm[i]:.1f}",
+                ]
+                for i, r in enumerate(records)
+            ],
+        )
+        out.say(f"Leave-one-out error: mean {fit.loo_mean_mm:.1f} mm, worst {fit.loo_max_mm:.1f} mm (limit {MAX_LOO_MM:g} mm).")
+        if fit.min_triangle_mm2 < MIN_TRIANGLE_MM2:
+            a, c, d = (k + 1 for k in fit.triangle)
+            out.warn(f"Spots {a}, {c} and {d} are nearly in a line: spread the spots over the whole box.")
+        if fit.hull_frac and fit.hull_frac < 0.05:
+            out.warn("The spots cover a small part of the image: spread them out.")
+        result = {"saved": False, **fit.to_dict(), "spots_detail": records}
+        if fit.loo_max_mm > MAX_LOO_MM:
+            out.error(
+                f"REFUSED: the worst leave-one-out error is {fit.loo_max_mm:.1f} mm, above {MAX_LOO_MM:g} mm; nothing was saved. "
+                f"Spot {fit.worst + 1} is the likeliest culprit (jaws not on the cube, or the cube was pushed). "
+                "Run `caap calib spots` again."
+            )
+            return {**result, "exit_code": int(Exit.FAILED)}
+        keys: dict[str, Any] = {
+            "homography": [[round(float(v), 10) for v in row] for row in fit.H],
+            "calibration": {**fit.to_dict(), "date": datetime.now().strftime("%Y-%m-%d %H:%M")},
+            "spots": [{**r, "loo_mm": round(fit.loo_mm[i], 2)} for i, r in enumerate(records)],
+        }
+        scene = (b.cfg.task.get("scene") or {})
+        region = scene.get("spawn_region")
+        if region and size and not b.cfg.camera.get("roi_locked"):
+            roi = _roi_from_spawn(fit.H, region, size, table_to_pixel)
+            if roi is not None:
+                keys["roi"] = roi
+                out.say(f"Region of interest set to {roi}: the spawn box plus 3 cm (edit roi in camera.yaml to change it).")
+        path = save_yaml_keys(b.cfg.config_dir / "camera.yaml", keys)
+        b.reload_calibration()
+        out.say(f"Saved the map to {path}.")
+        out.say(f"Perception: {b.perception_text()} ({b.perception_why()}).")
+        return {**result, "saved": True, "path": str(path)}
+
+    code = _run_session(out, backend, body, command="calib spots", camera=True)
+    raise typer.Exit(code)
+
+
+def _cube_height_check(joints: Arm) -> str | None:
+    from caap.backend_real import tcp_pose
+
+    tcp = tcp_pose(joints)
+    if tcp is not None and tcp[2] > MAX_CUBE_TCP_Z_M:
+        return f"The jaw pocket is {tcp[2] * 100:.0f} cm above the table; at the cube it should be about 1.5 cm."
+    return None
+
+
+def _tcp_xy(out: Out, kb: Any, joints: Arm) -> tuple[float, float, float | None]:
+    """The jaw pocket's table position from forward kinematics, or typed from a ruler without it."""
+    from caap.backend_real import tcp_pose
+
+    tcp = tcp_pose(joints)
+    if tcp is not None:
+        out.say(f"Forward kinematics: jaw pocket at x {tcp[0]:.4f} m, y {tcp[1]:.4f} m, height {tcp[2]:.4f} m.")
+        return tcp[0], tcp[1], tcp[2]
+    out.warn("caap.kinematics is not available: measure the cube centre with a ruler instead.")
+    x, y = _ask_ruler_xy(out, kb)
+    return x, y, None
+
+
+def _wait_enter(b: Any, kb: Any, stop_text: str) -> None:
+    """Wait for Enter (q stops the command, Esc or Space is the e-stop)."""
+    while True:
+        _idle_poll(b)
+        key = kb.read(0.1)
+        if key == "\n":
+            return
+        if key in ("q", "Q"):
+            raise _Abort(int(Exit.OK), stop_text)
+
+
+def _roi_from_spawn(H: Any, region: Any, size: tuple[int, int], table_to_pixel: Any, margin_m: float = 0.03) -> list[int] | None:
+    """The spawn box plus a margin as a pixel rectangle clipped to the image, or None if it is silly."""
+    try:
+        xmin, xmax, ymin, ymax = (float(v) for v in region)
+    except (TypeError, ValueError):
+        return None
+    corners = [
+        table_to_pixel(H, x, y)
+        for x in (xmin - margin_m, xmax + margin_m)
+        for y in (ymin - margin_m, ymax + margin_m)
+    ]
+    us, vs = [c[0] for c in corners], [c[1] for c in corners]
+    u0, v0 = max(0, int(min(us))), max(0, int(min(vs)))
+    u1, v1 = min(size[0], int(max(us)) + 1), min(size[1], int(max(vs)) + 1)
+    if u1 - u0 < 0.1 * size[0] or v1 - v0 < 0.1 * size[1]:
+        return None
+    return [u0, v0, u1, v1]
 
 
 @real_app.command("run")

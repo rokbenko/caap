@@ -186,14 +186,3 @@ def test_status_says_what_detects_the_cube(rig, cfg, tmp_path):
     backend2.connect()
     assert backend2.status()["perception"].startswith("none")
     assert backend2.detect_cube() is None
-
-
-def test_vision_takes_over_once_the_affine_map_exists(rig, cfg):
-    _camera(
-        cfg,
-        "fixed_cube_xy: [0.2, 0.05]\naffine: [[0.0003, 0.0, 0.1], [0.0, 0.0003, -0.1]]\n"
-        "calibration: {residual_mm: 2.5}\n",
-    )
-    backend, *_ = rig(config_dir=cfg)
-    assert backend.perception_mode() == "vision"
-    assert backend.perception_text() == "vision (affine, residual 2.5 mm)"
