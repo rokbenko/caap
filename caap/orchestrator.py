@@ -83,6 +83,7 @@ class LoopOptions:
     params_only: bool = False
     seed_source: str | None = None  # the policy whose PARAMS get edited in params-only mode
     vmax_deg_s: float = 120.0
+    speed_scale: float | None = None  # shown in the header; the real stack enforces it
     floor_s: float | None = None  # physical floor at vmax, when the kinematics can tell
     coder_role: str = "coder"
     coder_label: str = ""
@@ -200,6 +201,7 @@ class _Loop:
                     "seeds": opt.seeds,
                     "budget_usd": opt.budget_usd,
                     "deadline": opt.deadline.strftime("%H:%M") if opt.deadline else None,
+                    "speed_scale": opt.speed_scale,
                 },
                 sim_only=opt.sim_only,
                 run_dir=str(self.run_dir),
@@ -657,8 +659,12 @@ class _Loop:
         llm = self.deps.llm
         totals_fn = getattr(llm, "totals", None)
         llm_totals = totals_fn() if callable(totals_fn) else {}
+        elapsed = self.deps.clock() - self.t0
+        real_ok = sum(1 for v in self.versions.values() for t in v.trials if t.success)
+        real_n = sum(len(v.trials) for v in self.versions.values())
         totals = {
-            "minutes": round((self.deps.clock() - self.t0) / 60.0, 2),
+            "minutes": round(elapsed / 60.0, 2),
+            "elapsed_s": round(elapsed, 1),
             "iterations": len(self.versions),
             "sim_runs": self.sim_runs,
             "real_trials": self.real_run,
@@ -666,6 +672,12 @@ class _Loop:
             "tokens_in": llm_totals.get("tokens_in", 0),
             "tokens_out": llm_totals.get("tokens_out", 0),
             "usd": round(self._spent(), 6),
+            "sim_success": best.success if best else 0,
+            "sim_total": self.opt.seeds if best else 0,
+            "real_success": real_ok,
+            "real_total": real_n,
+            "median_time_s": best.time_s if best else None,
+            "first_time_s": self.first_time_s,
         }
         message = (
             f"v{best.n} passed: sim {best.success}/{self.opt.seeds}"

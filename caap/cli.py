@@ -14,11 +14,25 @@ from caap import __version__
 from caap.commands import register_all
 from caap.commands.common import GlobalOptions
 
+_HELP = (
+    "[bold green]CaaP[/] · Code as a Policy. An LLM writes, tests and fixes a robot policy; "
+    "the final policy runs with zero LLM calls.\n\n"
+    "[dim]Nemotron-first, LLM-agnostic. Powered by NVIDIA Nemotron on Nebius Token Factory.[/]"
+)
+_EPILOG = None
+try:  # the help styling is a nicety: a problem in caap.ui must never stop the CLI from starting
+    from caap.ui import help as ui_help
+
+    ui_help.apply()
+    _HELP = getattr(ui_help, "HELP_TEXT", _HELP)
+    _EPILOG = getattr(ui_help, "EPILOG", None)
+except Exception:  # noqa: BLE001
+    pass
+
 app = typer.Typer(
     name="caap",
-    help="[bold green]CaaP[/] · Code as a Policy. An LLM writes, tests and fixes a robot policy; "
-    "the final policy runs with zero LLM calls.\n\n"
-    "[dim]Nemotron-first, LLM-agnostic. Powered by NVIDIA Nemotron on Nebius Token Factory.[/]",
+    help=_HELP,
+    epilog=_EPILOG,
     rich_markup_mode="rich",
     no_args_is_help=True,
     add_completion=False,
