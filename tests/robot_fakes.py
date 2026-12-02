@@ -161,8 +161,9 @@ def make_backend(
     **kwargs: Any,
 ) -> tuple[RealBackend, LoggedFollower, Keys, FakeClock]:
     follower = follower or make_follower()
-    keys = Keys()
-    clock = FakeClock()
+    keys = kwargs.pop("keys", None) or Keys()
+    clock = kwargs.pop("clock", None) or FakeClock()
+    publish = kwargs.pop("publish", None) or (events.append if events is not None else None)
     backend = RealBackend(
         config=make_config(config_dir),
         robot=follower,
@@ -173,7 +174,7 @@ def make_backend(
         sleep=clock.sleep,
         adapter_clock=MockClock(),
         connect_pause_s=0.0,
-        publish=events.append if events is not None else None,
+        publish=publish,
         **kwargs,
     )
     return backend, follower, keys, clock
