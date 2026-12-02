@@ -955,7 +955,7 @@ def test_the_model_client_is_only_built_when_a_takeover_starts(rig):
     factories.make_llm = lambda cfg, run_dir, bus: built.append((run_dir, bus)) or rig.llm
 
     def does(case):
-        rig.make_llm(load(rig))
+        assert built == [] and rig.make_llm("the supervisor's own config") is rig.llm
         return SupervisorResult(ok=False, stopped_by="gave up")
 
     rig.helper = Helper(does)
