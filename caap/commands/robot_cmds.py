@@ -268,10 +268,29 @@ def _finish(out: Out, backend: Any, code: int, *, rest: bool, readonly: bool) ->
     return code
 
 
+REFUSE_TEXT = (
+    "Refusing to move the arm: stdin is not a terminal and --yes was not passed. "
+    "Only the operator runs this, from a terminal, with a hand on the e-stop."
+)
+
+
+def _moving_keyboard(out: Out, yes: bool) -> Any:
+    """The keyboard of a command that MOVES the arm. Without a terminal to ask on, the command is
+    refused (exit 3) before anything connects, unless --yes says the owner opts in explicitly."""
+    kb = _keyboard()
+    if not yes and not getattr(kb, "interactive", False):
+        out.error(REFUSE_TEXT)
+        raise typer.Exit(int(Exit.SAFETY))
+    return kb
+
+
 def _confirm(out: Out, kb: Keyboard, yes: bool, what: str) -> None:
-    """Ask before moving, unless --yes or there is no console to ask on."""
-    if yes or not kb.interactive:
+    """Ask before moving. --yes skips the question; without a terminal the move is refused."""
+    if yes:
         return
+    if not kb.interactive:
+        out.error(REFUSE_TEXT)
+        raise typer.Exit(int(Exit.SAFETY))
     out.say(f"{what}  Press Enter to move, q to cancel.")
     while True:
         key = kb.read()
@@ -297,6 +316,26 @@ def _idle_poll(backend: Any) -> None:
     """While waiting for a key no ticks run, so look at the e-stop keys here too."""
     if backend.safety.poll_estop() >= 1:
         raise backend.safety.trip("E-STOP pressed: the pose is held", "estop")
+
+
+def _tcp_cm(joints: Any) -> tuple[float, float, float] | None:
+    """Forward kinematics of the jaw pocket in centimetres (x forward, y left, z up of the base), or
+    None when caap.kinematics is not available or the joints are incomplete."""
+    from caap.backend_real import tcp_pose
+
+    try:
+        tcp = tcp_pose({j: float(joints[j]) for j in JOINTS})
+    except (KeyError, TypeError, ValueError):
+        return None
+    return None if tcp is None else (tcp[0] * 100.0, tcp[1] * 100.0, tcp[2] * 100.0)
+
+
+def _tcp_line(joints: Any) -> str | None:
+    """The line an operator can hold a ruler to."""
+    cm = _tcp_cm(joints)
+    if cm is None:
+        return None
+    return f"tcp x={cm[0]:.1f} y={cm[1]:.1f} z={cm[2]:.1f} cm (x forward, y left, z up of the base)"
 
 
 def _check_speed(value: float | None) -> float | None:
@@ -337,6 +376,9 @@ def robot_status(ctx: typer.Context) -> None:
                 for j in JOINTS
             ],
         )
+        tcp_text = _tcp_line(joints)
+        if tcp_text:
+            out.say(tcp_text)
         torque = status.get("torque")
         torque_text = "unknown" if torque is None else ("on" if torque else "off (normal at rest: commands release the arm there)")
         out.say(
@@ -354,7 +396,13 @@ def robot_status(ctx: typer.Context) -> None:
             out.error(err)
         if status["ok"]:
             out.say("Status OK.")
-        return {**{k: v for k, v in status.items() if k not in ("ok", "errors")}, "errors": status["errors"], "exit_code": 0 if status["ok"] else 1}
+        tcp = _tcp_cm(joints)
+        return {
+            **{k: v for k, v in status.items() if k not in ("ok", "errors")},
+            "errors": status["errors"],
+            "tcp_cm": None if tcp is None else [round(v, 2) for v in tcp],
+            "exit_code": 0 if status["ok"] else 1,
+        }
 
     code = _run_session(out, backend, body, command="robot status", readonly=True)
     raise typer.Exit(code)
@@ -370,7 +418,7 @@ def robot_home(
     """Move to the taught HOME pose at the reduced speed scale, then return to rest."""
     opts = get_opts(ctx)
     out = Out(opts)
-    kb = _keyboard()
+    kb = _moving_keyboard(out, yes)
     backend = _make_backend(opts, out, speed_scale=_check_speed(speed_scale))
     if backend.poses.get("home") is None:
         out.error("HOME is not taught yet. Run: caap robot teach --name home")
@@ -412,7 +460,7 @@ def robot_jog(
     """One safe jog of one joint with the e-stop armed, then back to rest."""
     opts = get_opts(ctx)
     out = Out(opts)
-    kb = _keyboard()
+    kb = _moving_keyboard(out, yes)
     if joint not in JOINTS:
         out.error(f"unknown joint {joint!r}; use one of: {', '.join(JOINTS)}")
         raise typer.Exit(int(Exit.USAGE))
@@ -449,6 +497,7 @@ def robot_teach(
     ctx: typer.Context,
     name: Annotated[str, typer.Option("--name", help="home | look | bowl | check")],
     speed_scale: Annotated[Optional[float], typer.Option("--speed-scale", help="Jog speed. Default 0.5.")] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Let a script drive this (stdin is not a terminal). Only the owner opts in.")] = False,
 ) -> None:
     """Teach a pose by keyboard jog with torque ON: pick a joint, +/- to move, Enter saves it.
 
@@ -459,7 +508,7 @@ def robot_teach(
 
     opts = get_opts(ctx)
     out = Out(opts)
-    kb = _keyboard()
+    kb = _moving_keyboard(out, yes)
     if name not in POSE_NAMES:
         out.error(f"--name must be one of {', '.join(POSE_NAMES)}")
         raise typer.Exit(int(Exit.USAGE))
@@ -473,9 +522,19 @@ def robot_teach(
         path = save_pose(name, obs, b.cfg.config_dir)
         b.poses[name] = {j: round(obs[j], 3) for j in JOINTS}
         out.say(f"Saved {name.upper()} to {path}: " + ", ".join(f"{k} {obs[k]:.1f}" for k in JOINTS))
+        tcp_text = _tcp_line(obs)
+        if tcp_text:
+            out.say(tcp_text)
         for v in bad:
             out.warn(f"{v}. Motions will be clamped; move away from the limit and save again.")
-        return {"pose": name, "joints": {j: round(obs[j], 1) for j in JOINTS}, "path": str(path), "warnings": bad}
+        tcp = _tcp_cm(obs)
+        return {
+            "pose": name,
+            "joints": {j: round(obs[j], 1) for j in JOINTS},
+            "tcp_cm": None if tcp is None else [round(v, 2) for v in tcp],
+            "path": str(path),
+            "warnings": bad,
+        }
 
     code = _run_session(out, backend, body, command="robot teach")
     raise typer.Exit(code)
@@ -501,6 +560,9 @@ def _jog_session(
         out.say(f"{prefix}[{state['joint'] + 1}:{j}  step {state['step']:g}]  {vals}")
 
     line("ready ")
+    tcp_text = _tcp_line(obs)
+    if tcp_text:
+        out.say(tcp_text)
     while True:
         _idle_poll(b)
         key = kb.read(0.1)
@@ -544,6 +606,9 @@ def _jog_session(
         elif key == "p":
             obs = b.read_joints()
             line()
+            tcp_text = _tcp_line(obs)
+            if tcp_text:
+                out.say(tcp_text)
         elif key == "?":
             out.say(TEACH_KEYS)
         elif key == "\n":
@@ -571,6 +636,7 @@ FIXED_TEXT = (
 def calib_fixed(
     ctx: typer.Context,
     speed_scale: Annotated[Optional[float], typer.Option("--speed-scale", help="Jog speed. Default 0.5.")] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Let a script drive this (stdin is not a terminal). Only the owner opts in.")] = False,
 ) -> None:
     """Teach ONE cube spot without vision: jog the jaws onto the cube, Enter records its xy.
 
@@ -582,7 +648,7 @@ def calib_fixed(
 
     opts = get_opts(ctx)
     out = Out(opts)
-    kb = _keyboard()
+    kb = _moving_keyboard(out, yes)
     backend = _make_backend(opts, out, speed_scale=_check_speed(speed_scale))
     out.say(FIXED_TEXT)
     out.say(TEACH_KEYS)
@@ -689,37 +755,51 @@ def _tick_lines(tick: dict[str, Any]) -> list[str]:
 @robot_app.command("look")
 def robot_look(
     ctx: typer.Context,
+    annotate: Annotated[
+        bool,
+        typer.Option(
+            "--annotate",
+            help="Also save a copy with what the detector sees drawn on it: the spawn region, the detected "
+            "cube, the bowl region and the pixels that changed in it.",
+        ),
+    ] = False,
+    pose: Annotated[str, typer.Option("--pose", help="look (default) or check: the pose to take the picture from.")] = "look",
     speed_scale: Annotated[Optional[float], typer.Option("--speed-scale", help="1.0 = full speed. Default 0.5.")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask before moving.")] = False,
 ) -> None:
     """Move to the taught LOOK pose, save one camera frame under runs/ and say how bright it is.
 
     A black frame (mean brightness under 8 of 255) means a wrong camera index (CAAP_CAMERA), a lens
-    cap or a camera that is still starting: the command then exits 1.
+    cap or a camera that is still starting: the command then exits 1. `--annotate` saves a second
+    image, `<pose>-<stamp>-annotated.jpg`, with the detector's view drawn on it.
     """
     from datetime import datetime
 
     from caap import paths
-    from caap.perception import frame_stats, save_image
+    from caap.perception import annotate_check, annotate_look, frame_stats, save_image
 
     opts = get_opts(ctx)
     out = Out(opts)
-    kb = _keyboard()
+    kb = _moving_keyboard(out, yes)
+    if pose not in ("look", "check"):
+        out.error("--pose must be look or check")
+        raise typer.Exit(int(Exit.USAGE))
+    label = pose.upper()
     backend = _make_backend(opts, out, speed_scale=_check_speed(speed_scale))
-    if backend.poses.get("look") is None:
-        out.error("LOOK is not taught yet. Run: caap robot teach --name look")
+    if backend.poses.get(pose) is None:
+        out.error(f"{label} is not taught yet. Run: caap robot teach --name {pose}")
         raise typer.Exit(int(Exit.USAGE))
 
     def body(b: Any) -> dict[str, Any]:
-        target = b.poses["look"]
+        target = b.poses[pose]
         plan = b.describe_move(target)
-        _print_plan(out, plan, "Move to LOOK")
+        _print_plan(out, plan, f"Move to {label}")
         if plan["violations"]:
             for v in plan["violations"]:
                 out.error(v)
-            out.error("LOOK lies outside the safe range: re-teach it away from the limits (caap robot teach --name look).")
+            out.error(f"{label} lies outside the safe range: re-teach it away from the limits (caap robot teach --name {pose}).")
             return {"exit_code": int(Exit.USAGE)}
-        _confirm(out, kb, yes, "The arm will move to LOOK and take one picture.")
+        _confirm(out, kb, yes, f"The arm will move to {label} and take one picture.")
         b.move_joints(target)
         frame = b.capture_fresh(settle_s=LOOK_SETTLE_S)
         if frame is None:
@@ -730,19 +810,39 @@ def robot_look(
             return {"exit_code": int(Exit.HARDWARE)}
         stats = frame_stats(frame)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        path = save_image(paths.runs_dir() / "frames" / f"look-{stamp}.jpg", frame)
+        frames_dir = paths.runs_dir() / "frames"
+        path = save_image(frames_dir / f"{pose}-{stamp}.jpg", frame)
         out.say(
             f"Saved {path}: {stats.width}x{stats.height}, mean brightness {stats.mean:.0f} of 255 "
             f"(spread {stats.std:.0f}, 99th percentile {stats.peak:.0f})."
         )
         fields: dict[str, Any] = {
             "path": str(path),
+            "pose": pose,
             "width": stats.width,
             "height": stats.height,
             "mean": stats.mean,
             "std": stats.std,
             "black": stats.black,
         }
+        if annotate:
+            per = b.perception()
+            if pose == "look":
+                fixed = b.fixed_spot()
+                image, info = annotate_look(
+                    frame,
+                    per,
+                    mode_text=b.perception_text(),
+                    why=b.perception_why(),
+                    fixed_xy=None if fixed is None else (fixed.x, fixed.y),
+                )
+            else:
+                image, info = annotate_check(frame, per)
+            annotated = save_image(frames_dir / f"{pose}-{stamp}-annotated.jpg", image)
+            for line in info["lines"]:
+                out.say(line)
+            out.say(f"Saved {annotated}: yellow = spawn region, cyan = bowl region, green = the cube the detector found, red = changed pixels.")
+            fields.update(annotated=str(annotated), detector=info)
         if stats.black:
             out.error(
                 "BLACK FRAME: wrong camera index (set CAAP_CAMERA), a lens cap, or the camera is still starting. "
@@ -798,7 +898,7 @@ def calib_bg(
 
     opts = get_opts(ctx)
     out = Out(opts)
-    kb = _keyboard()
+    kb = _moving_keyboard(out, yes)
     rect = _parse_rect(bowl_roi) if bowl_roi else None
     backend = _make_backend(opts, out, speed_scale=_check_speed(speed_scale))
     if backend.poses.get("look") is None:
@@ -908,6 +1008,7 @@ def calib_spots(
     spots: Annotated[int, typer.Option("--spots", min=5, max=8, help="How many spots (5 to 8). Default 5.")] = 5,
     model: Annotated[str, typer.Option("--model", help="affine (default, needs 5 spots) or homography (needs 6 or more).")] = "affine",
     speed_scale: Annotated[Optional[float], typer.Option("--speed-scale", help="Jog speed. Default 0.5.")] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Let a script drive this (stdin is not a terminal). Only the owner opts in.")] = False,
 ) -> None:
     """Fit pixel -> table from the cube at 5 taped spots; refuse to save above 8 mm leave-one-out error.
 
@@ -923,7 +1024,7 @@ def calib_spots(
 
     opts = get_opts(ctx)
     out = Out(opts)
-    kb = _keyboard()
+    kb = _moving_keyboard(out, yes)
     if model not in MIN_SPOTS:
         out.error(f"--model must be one of {', '.join(MIN_SPOTS)}")
         raise typer.Exit(int(Exit.USAGE))
