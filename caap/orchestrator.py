@@ -225,9 +225,9 @@ class _Loop:
         except _Stop as stop:
             self.stopped_by = stop.reason
             self._notice("warn", f"stopped: {stop.reason}")
-        except OperatorQuit:
+        except OperatorQuit as quit_:
             self.stopped_by = "operator"
-            self._notice("warn", "the operator ended the run")
+            self._notice("warn", str(quit_) or "the operator ended the run")
         except SafetyStop as exc:
             self.stopped_by = "estop"
             self._notice("error", f"safety stop: {exc}")

@@ -338,3 +338,47 @@ def test_real_run_ctrl_c_mid_trial_exits_130_and_rests(rig):
     rig.after_sends(260, lambda: rig.backends[-1].safety.interrupt())
     assert rig.real_run(policy_file(rig), ["r", "y", "r", "y"]) == 130
     assert rig.released() and rig.asked == [["r", "q"]]
+
+
+# ------------------------------------------------------------------- nobody at the terminal
+def no_operator(rig, monkeypatch):
+    """The production key path (no injected ask) with stdin that is not a terminal."""
+    from caap import run_session
+
+    monkeypatch.setattr(run_session, "_interactive", lambda: False)
+    factories = rig.factories()
+    factories.ask = None
+    return factories
+
+
+@pytest.mark.parametrize("yes", [True, False])
+def test_run_refuses_the_real_arm_without_a_terminal_whatever_yes_says(rig, monkeypatch, capsys, yes):
+    factories = no_operator(rig, monkeypatch)
+    code = execute_run(rig.opts(), RunArgs(phases="correctness,real", yes=yes, speed_scale=0.5), factories)
+    out = " ".join(capsys.readouterr().out.split())
+    assert code == 3 and rig.backends == [], "refused before the arm stack is even built"
+    assert "Refusing to drive the real arm" in out and "stdin is not a terminal" in out
+    assert rig.llm.calls == [] and not (rig.tmp / "runs").exists(), "and before any model call or run directory"
+
+
+def test_a_sim_only_run_needs_no_terminal(rig, monkeypatch):
+    factories = no_operator(rig, monkeypatch)
+    code = execute_run(rig.opts(), RunArgs(phases="correctness", sim_only=True, speed_scale=0.5), factories)
+    assert code == 0 and rig.backends == []
+
+
+@pytest.mark.parametrize("yes", [True, False])
+def test_real_run_refuses_the_real_arm_without_a_terminal_whatever_yes_says(rig, monkeypatch, capsys, yes):
+    gate.mark_validated(SEED, success=10, total=10)
+    factories = no_operator(rig, monkeypatch)
+    code = execute_real_run(rig.opts(), policy_file(rig), 2, 0.5, yes, factories)
+    out = " ".join(capsys.readouterr().out.split())
+    assert code == 3 and rig.backends == []
+    assert "Refusing to drive the real arm" in out and "stdin is not a terminal" in out
+
+
+def test_no_key_at_the_run_prompt_says_why_the_run_ended(rig):
+    code = rig.run([])
+    assert code == 0 and not rig.reached_look()
+    notices = [e["message"] for e in rig.events() if e["type"] == "Notice"]
+    assert any("a person must press r for every real trial" in m for m in notices)

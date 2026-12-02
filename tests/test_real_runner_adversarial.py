@@ -55,8 +55,9 @@ def judged(backend, ask):
 # --------------------------------------------------------------------------------- the operator
 def test_without_a_console_no_trial_starts():
     backend, host = FakeBackend(), FakeHost(OK)
-    with pytest.raises(OperatorQuit):  # ask() returns None when there is nobody to press r
+    with pytest.raises(OperatorQuit) as quit_:  # ask() returns None when there is nobody to press r
         runner(backend, FakeSkills(), host, scripted_ask(None)).run_trial("S", version=1, index=1, budget=1)
+    assert "a person must press r for every real trial" in str(quit_.value)
     assert backend.moves == [] and backend.resets == [] and host.calls == [], "nothing moved without the r key"
 
 

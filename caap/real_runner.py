@@ -64,9 +64,11 @@ class RealTrialRunner:
             ["r", "q"],
             f"Trial {index}/{budget} (v{version}): put the cube in the spawn area, then press r to run, q to end the run",
         )
-        if key != "r":  # q, or no console to ask on (None): without the operator's r nothing moves
+        if key != "r":  # q, or no key at all (None: no console, end of input): nothing moves
             raise OperatorQuit(
-                "the operator ended the run" if key == "q" else "no console to confirm the trial on"
+                "the operator ended the run"
+                if key == "q"
+                else "no key was pressed: a person must press r for every real trial"
             )
         # The BEFORE picture: the arm goes to LOOK first (not timed), then the episode clock starts.
         before = self._look_and_capture()

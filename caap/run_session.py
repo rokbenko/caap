@@ -35,6 +35,10 @@ from caap.records import append_jsonl
 from caap.types import SafetyStop
 
 PHASES = ("correctness", "real", "speed")
+REAL_REFUSAL = (
+    "stdin is not a terminal. Only the operator runs this, from an interactive terminal, "
+    "with a hand on the e-stop."
+)
 
 
 @dataclass
@@ -296,6 +300,9 @@ def execute_run(opts: Any, args: RunArgs, factories: Factories | None = None) ->
                 "caap robot teach --name " + absent[0],
             )
             return int(Exit.USAGE)
+        why = real_refusal(f)
+        if why is not None:  # before anything connects, and whatever --yes says
+            return _refuse_real(console, why)
 
     if do_real and not args.yes and _interactive():
         import typer
@@ -464,6 +471,21 @@ def _interactive() -> bool:
         return False
 
 
+def real_refusal(f: Factories) -> str | None:
+    """None when a person can press the keys of a real run; otherwise why the arm must not be
+    driven. Every real trial waits for the operator's r, so without a terminal on stdin there is
+    nobody to ask (tests inject `Factories.ask` instead). `--yes` does not get past this: it only
+    skips the start prompt."""
+    if f.ask is not None or _interactive():
+        return None
+    return REAL_REFUSAL
+
+
+def _refuse_real(console: Any, why: str) -> int:
+    _error(console, "Refusing to drive the real arm", why)
+    return int(Exit.SAFETY)
+
+
 # -------------------------------------------------------------------------------- `caap real run`
 def execute_real_run(
     opts: Any,
@@ -508,6 +530,9 @@ def execute_real_run(
             "caap robot teach --name " + absent[0],
         )
         return int(Exit.USAGE)
+    why = real_refusal(f)
+    if why is not None:  # before anything connects, and whatever --yes says
+        return _refuse_real(console, why)
     if not yes and _interactive():
         import typer
 

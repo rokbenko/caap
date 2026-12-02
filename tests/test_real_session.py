@@ -107,3 +107,13 @@ def test_the_gate_hash_ignores_a_byte_order_mark_and_line_endings(env):
     assert is_validated("﻿" + POLICY.replace("\n", "\r\n"))
     mark_validated(POLICY, success=8, total=10)
     assert not is_validated(POLICY), "a later run below the threshold withdraws the validation"
+
+
+# ------------------------------------------------------------------- nobody at the terminal
+def test_real_refusal_needs_a_terminal_or_an_injected_operator(monkeypatch):
+    monkeypatch.setattr(run_session, "_interactive", lambda: False)
+    assert "stdin is not a terminal" in run_session.real_refusal(Factories())
+    assert "hand on the e-stop" in run_session.real_refusal(Factories())
+    assert run_session.real_refusal(Factories(ask=lambda bus: (lambda keys, message: "r"))) is None
+    monkeypatch.setattr(run_session, "_interactive", lambda: True)
+    assert run_session.real_refusal(Factories()) is None
