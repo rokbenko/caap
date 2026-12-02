@@ -469,7 +469,7 @@ def test_save_pose_keeps_comments_and_roundtrips(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert "# header" in text and "# camera looks down" in text and "home: null" in text
     poses = load_poses(tmp_path)
-    assert poses["look"] == dict(START, shoulder_pan=12.3)  # one decimal is enough for a servo
+    assert poses["look"] == dict(START, shoulder_pan=12.34)  # rounded to 0.001, a named block like caap.config
     assert poses["home"] is None
     save_pose("look", START, tmp_path)  # overwrite an existing list
     assert load_poses(tmp_path)["look"] == START

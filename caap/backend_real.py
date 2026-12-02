@@ -203,26 +203,105 @@ def load_poses(config_dir: Path | None = None) -> dict[str, Arm | None]:
     return {name: _arm_from(data.get(name)) for name in POSE_NAMES}
 
 
+_KEY_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*:(.*)$")
+_TRAILING_COMMENT = re.compile(r"\s+#.*$")
+
+
+def _inline(value: Any) -> str:
+    """One YAML flow scalar, list or mapping on a single line."""
+    text = yaml.safe_dump(value, default_flow_style=True, width=10**6, sort_keys=False)
+    return text.splitlines()[0].strip()
+
+
+def patch_yaml_text(text: str, key: str, value: Any, *, block: bool = False) -> str:
+    """Replace (or append) one top-level key and leave every other line, comment and blank as it was.
+
+    The key line's trailing comment is kept. ``block=True`` writes a mapping as an indented block (the
+    layout caap.config.save_pose uses for poses); anything else is written on one line."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    while lines and lines[-1] == "":
+        lines.pop()
+    if block and isinstance(value, Mapping):
+        new = [f"{key}:"] + [f"  {k}: {_inline(v)}" for k, v in value.items()]
+    else:
+        new = [f"{key}: {_inline(value)}"]
+    start = next((i for i, line in enumerate(lines) if (m := _KEY_LINE.match(line)) and m.group(1) == key), None)
+    if start is None:
+        lines.extend(new)
+    else:
+        found = _KEY_LINE.match(lines[start])
+        comment_match = _TRAILING_COMMENT.search(found.group(2)) if found else None
+        new[0] += comment_match.group(0) if comment_match else ""
+        end = start + 1
+        while end < len(lines) and (lines[end][:1] in (" ", "\t") or lines[end].startswith("- ")):
+            end += 1  # the old value's continuation lines go with it
+        lines[start:end] = new
+    return "\n".join(lines) + "\n"
+
+
+def save_yaml_keys(path: Path, updates: Mapping[str, Any], *, block: bool = False) -> Path:
+    """Patch several top-level keys of a YAML file (created if missing), atomically, comments kept."""
+    path = Path(path)
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    for key, value in updates.items():
+        text = patch_yaml_text(text, key, value, block=block)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+    return path
+
+
 def save_pose(name: str, joints: Mapping[str, float], config_dir: Path | None = None) -> Path:
-    """Write one pose into config/poses.yaml as a list in JOINTS order, keeping every comment."""
+    """Write one pose into config/poses.yaml as a named block (the layout caap.config.save_pose
+    writes), keeping every comment. Values are rounded to 0.001."""
     if name not in POSE_NAMES:
         raise ValueError(f"pose name must be one of {POSE_NAMES}, got {name!r}")
     path = (Path(config_dir) if config_dir else paths.config_dir()) / "poses.yaml"
-    values = ", ".join(f"{float(joints[j]):.1f}" for j in JOINTS)
-    new_value = f"[{values}]"
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    pattern = re.compile(rf"^({re.escape(name)}:\s*)(\[[^\]]*\]|[^#\s][^#]*?)?(\s*(#.*)?)$")
-    for i, line in enumerate(lines):
-        m = pattern.match(line)
-        if m:
-            tail = m.group(3) or ""
-            lines[i] = f"{name}: {new_value}" + (("    " + tail.strip()) if tail.strip() else "")
-            break
-    else:
-        lines.append(f"{name}: {new_value}")
+    pose = {j: round(float(joints[j]), 3) for j in JOINTS}
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    patched = patch_yaml_text(text, name, pose, block=True)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(patched, encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
     return path
+
+
+def missing_poses(poses: Mapping[str, Arm | None], names: tuple[str, ...] = POSE_NAMES) -> list[str]:
+    return [n for n in names if poses.get(n) is None]
+
+
+def require_taught_poses(
+    names: tuple[str, ...] = POSE_NAMES,
+    *,
+    poses: Mapping[str, Arm | None] | None = None,
+    config_dir: Path | None = None,
+) -> dict[str, Arm]:
+    """Every pose in ``names`` must be taught, or this raises HardwareError (exit 2) naming the exact
+    commands. S2's Skills falls back to SIMULATION default poses for a null entry, which on the real
+    arm would be an arbitrary move, so the trial runner calls this before every real trial."""
+    have = dict(poses) if poses is not None else load_poses(config_dir)
+    missing = missing_poses(have, names)
+    if missing:
+        commands = "\n".join(f"  caap robot teach --name {n}" for n in missing)
+        raise HardwareError(
+            f"pose(s) not taught yet: {', '.join(missing)}. Teach them first:\n{commands}",
+            int(Exit.USAGE),
+        )
+    return {n: have[n] for n in names}  # type: ignore[misc]
+
+
+def tcp_pose(joints: Mapping[str, float]) -> tuple[float, float, float, float] | None:
+    """(x, y, z, yaw_deg) of the gripper tip from joint degrees through caap.kinematics.fk, or None
+    when the kinematics cannot be imported (the callers then ask for a typed, ruler-measured xy)."""
+    try:
+        from caap.kinematics import fk
+
+        x, y, z, yaw = fk(dict(joints))
+        return float(x), float(y), float(z), float(yaw)
+    except Exception:
+        return None
 
 
 # --------------------------------------------------------------------------------------- loop thread
@@ -658,9 +737,71 @@ class RealBackend:
             return None
         return None if image is None else np.asarray(image)
 
+    # ---- perception ------------------------------------------------------------------------------
+    def reload_calibration(self) -> None:
+        """Re-read config/camera.yaml and poses.yaml (after a calibration or a teach in this process)."""
+        self.cfg.camera = _read_yaml(self.cfg.config_dir / "camera.yaml")
+        self.poses = load_poses(self.cfg.config_dir)
+
+    def fixed_spot(self) -> Detection | None:
+        """The taught cube spot (``caap calib fixed``) as a Detection with conf 0.5, or None."""
+        cam = self.cfg.camera
+        xy = cam.get("fixed_cube_xy")
+        try:
+            x, y = float(xy[0]), float(xy[1])
+        except (TypeError, ValueError, IndexError):
+            return None
+        yaw = float(cam.get("fixed_cube_yaw_deg") or 0.0)
+        return Detection(x=x, y=y, yaw_deg=yaw, conf=0.5)
+
+    def perception_mode(self) -> str:
+        """``vision`` once the affine pixel -> xy map exists (``calib spots``), else ``fixed`` when a
+        spot was taught (``calib fixed``), else ``none``."""
+        cam = self.cfg.camera
+        if cam.get("affine") is not None or cam.get("homography") is not None:
+            return "vision"
+        return "fixed" if self.fixed_spot() is not None else "none"
+
+    def perception_text(self) -> str:
+        """What ``status()["perception"]`` says, so nobody is surprised by what detects the cube."""
+        mode = self.perception_mode()
+        if mode == "fixed":
+            return "fixed spot (no vision)"
+        if mode == "vision":
+            residual = (self.cfg.camera.get("calibration") or {}).get("residual_mm")
+            return "vision" + (f" (affine, residual {float(residual):.1f} mm)" if residual is not None else "")
+        return "none (run caap calib fixed, or caap calib bg and caap calib spots)"
+
+    def require_taught_poses(self, names: tuple[str, ...] = POSE_NAMES) -> dict[str, Arm]:
+        """Re-read poses.yaml and raise HardwareError (exit 2) naming the exact `caap robot teach`
+        commands when any of ``names`` is missing. Call it before every real trial."""
+        self.poses = load_poses(self.cfg.config_dir)
+        return require_taught_poses(names, poses=self.poses)
+
+    def taught_bowl_xy(self) -> tuple[float, float]:
+        """(x, y) in metres of the taught BOWL pose: forward kinematics of the gripper above the bowl.
+        The runner passes it to Skills as scene.bowl_xy (the config value is a simulation default)."""
+        self.poses = load_poses(self.cfg.config_dir)
+        pose = self.poses.get("bowl")
+        if pose is None:
+            raise HardwareError("the BOWL pose is not taught yet: run `caap robot teach --name bowl`", int(Exit.USAGE))
+        tcp = tcp_pose(pose)
+        if tcp is None:
+            raise HardwareError("caap.kinematics is not available: cannot compute the bowl position", int(Exit.USAGE))
+        return round(tcp[0], 4), round(tcp[1], 4)
+
     def detect_cube(self) -> Detection | None:
-        """Cube pose in the base frame. Valid only at the LOOK pose. Perception is built later."""
-        return None
+        """Cube pose in the base frame (metres). Valid only while the arm is at the taught LOOK pose
+        (within 6 degrees), else None. With no vision calibration it returns the taught fixed spot."""
+        if not self._connected or not self.at_pose("look"):
+            return None
+        mode = self.perception_mode()
+        if mode == "fixed":
+            det = self.fixed_spot()
+        else:
+            det = None  # the vision detector is wired in the next step
+        self._last_detection = det
+        return det
 
     def refine_cube(self, hover_z: float = 0.05) -> Detection | None:
         """Closed-loop refine is cut: this returns the open-loop estimate from the last detection."""
@@ -700,6 +841,7 @@ class RealBackend:
         out: dict[str, Any] = {
             "ok": True,
             "errors": errors,
+            "perception": self.perception_text(),
             "track_err_deg": round(self.safety.max_track_err_deg, 2),
             "dt_s": round(self.dt, 4),
             "tick": dict(self.tick_stats),
