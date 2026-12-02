@@ -152,6 +152,16 @@ class Keyboard:
         while self.read() != "\n":
             pass
 
+    def read_line(self, prompt: str = "") -> str:
+        """A typed line (for a ruler measurement)."""
+        if prompt:
+            sys.stdout.write(prompt)
+            sys.stdout.flush()
+        line = sys.stdin.readline()
+        if line == "":
+            raise EOFError("no more input")
+        return line.strip()
+
 
 def _keyboard() -> Keyboard:  # a seam: tests replace it with scripted keys
     return Keyboard()
@@ -337,6 +347,7 @@ def robot_status(ctx: typer.Context) -> None:
         missing = [n for n, p in poses.items() if p is None]
         out.say(f"taught poses: {', '.join(taught) or 'none'}" + (f"   missing: {', '.join(missing)}" if missing else ""))
         out.say(f"rest pose: {'recorded' if b.cfg.rest_pose else 'NONE (the close will keep torque on)'}")
+        out.say(f"perception: {status.get('perception')}")
         for err in status["errors"]:
             out.error(err)
         if status["ok"]:
@@ -439,8 +450,8 @@ def robot_teach(
 ) -> None:
     """Teach a pose by keyboard jog with torque ON: pick a joint, +/- to move, Enter saves it.
 
-    The arm is never limped. Saved to config/poses.yaml as a list in JOINTS order. The arm returns
-    to its rest pose when the command ends.
+    The arm is never limped. Saved to config/poses.yaml as a named block, one value per joint. The
+    arm returns to its rest pose when the command ends.
     """
     from caap.backend_real import POSE_NAMES, save_pose
 
@@ -455,73 +466,181 @@ def robot_teach(
     out.say(TEACH_KEYS)
 
     def body(b: Any) -> dict[str, Any]:
-        state = {"joint": 0, "step": 2.0}
-        obs = b.read_joints()
-        scale = min(b.speed_scale, 0.5)
-
-        def line(prefix: str = "") -> None:
-            j = JOINTS[state["joint"]]
-            vals = "  ".join(f"{k[:5]} {obs[k]:6.1f}" for k in JOINTS)
-            out.say(f"{prefix}[{state['joint'] + 1}:{j}  step {state['step']:g}]  {vals}")
-
-        line("ready ")
-        while True:
-            _idle_poll(b)
-            key = kb.read(0.1)
-            if key is None:
-                continue
-            joint = JOINTS[state["joint"]]
-            if key in "123456" and key != "":
-                state["joint"] = int(key) - 1
-                line()
-            elif key in ("+", "=", "up", "right", "-", "_", "down", "left"):
-                sign = 1.0 if key in ("+", "=", "up", "right") else -1.0
-                step = state["step"] * (2.0 if joint == "gripper" else 1.0)
-                target = dict(obs, **{joint: obs[joint] + sign * step})
-                obs = b.move_joints(target, speed_scale=scale, min_duration_s=0.25, settle_s=0.2)
-                if abs(obs[joint] - target[joint]) > 1.0:
-                    out.warn(
-                        f"{joint} stopped at {obs[joint]:.1f}, not {target[joint]:.1f}: the safe limit "
-                        "(5 deg inside the calibrated travel), or the servo is loaded"
-                    )
-                line()
-            elif key == "[":
-                smaller = [s for s in JOG_STEPS if s < state["step"]]
-                state["step"] = smaller[-1] if smaller else JOG_STEPS[0]
-                line()
-            elif key == "]":
-                larger = [s for s in JOG_STEPS if s > state["step"]]
-                state["step"] = larger[0] if larger else JOG_STEPS[-1]
-                line()
-            elif key in ("h", "l", "b", "c"):
-                pose_name = {"h": "home", "l": "look", "b": "bowl", "c": "check"}[key]
-                pose = b.poses.get(pose_name)
-                if pose is None:
-                    out.warn(f"{pose_name.upper()} is not taught yet")
-                else:
-                    plan = b.describe_move(pose)
-                    out.say(f"Going to {pose_name.upper()} (about {plan['duration_s']:.1f} s).")
-                    obs = b.move_joints(pose, speed_scale=scale)
-                    line()
-            elif key == "p":
-                obs = b.read_joints()
-                line()
-            elif key == "?":
-                out.say(TEACH_KEYS)
-            elif key == "\n":
-                obs = b.read_joints()
-                bad = b.safety.limit_violations(obs)
-                path = save_pose(name, obs, b.cfg.config_dir)
-                b.poses[name] = {j: round(obs[j], 1) for j in JOINTS}
-                out.say(f"Saved {name.upper()} to {path}: " + ", ".join(f"{k} {obs[k]:.1f}" for k in JOINTS))
-                for v in bad:
-                    out.warn(f"{v}. Motions will be clamped; move away from the limit and save again.")
-                return {"pose": name, "joints": {j: round(obs[j], 1) for j in JOINTS}, "path": str(path), "warnings": bad}
-            elif key in ("q", "Q"):
-                raise _Abort(int(Exit.OK), "Quit without saving.")
+        obs = _jog_session(out, kb, b)
+        bad = b.safety.limit_violations(obs)
+        path = save_pose(name, obs, b.cfg.config_dir)
+        b.poses[name] = {j: round(obs[j], 3) for j in JOINTS}
+        out.say(f"Saved {name.upper()} to {path}: " + ", ".join(f"{k} {obs[k]:.1f}" for k in JOINTS))
+        for v in bad:
+            out.warn(f"{v}. Motions will be clamped; move away from the limit and save again.")
+        return {"pose": name, "joints": {j: round(obs[j], 1) for j in JOINTS}, "path": str(path), "warnings": bad}
 
     code = _run_session(out, backend, body, command="robot teach")
     raise typer.Exit(code)
+
+
+def _jog_session(
+    out: Out,
+    kb: Any,
+    b: Any,
+    *,
+    check: Callable[[Arm], str | None] | None = None,
+) -> Arm:
+    """Keyboard jog with torque ON. Returns the joints when the operator presses Enter (a ``check``
+    that returns a message asks for a second Enter), raises ``_Abort`` on q. Esc or Space is the
+    e-stop and raises a SafetyTrip, here as everywhere."""
+    state: dict[str, Any] = {"joint": 0, "step": 2.0, "warned": False}
+    obs = b.read_joints()
+    scale = min(b.speed_scale, 0.5)
+
+    def line(prefix: str = "") -> None:
+        j = JOINTS[state["joint"]]
+        vals = "  ".join(f"{k[:5]} {obs[k]:6.1f}" for k in JOINTS)
+        out.say(f"{prefix}[{state['joint'] + 1}:{j}  step {state['step']:g}]  {vals}")
+
+    line("ready ")
+    while True:
+        _idle_poll(b)
+        key = kb.read(0.1)
+        if key is None:
+            continue
+        if key != "\n":
+            state["warned"] = False
+        joint = JOINTS[state["joint"]]
+        if key in "123456" and key != "":
+            state["joint"] = int(key) - 1
+            line()
+        elif key in ("+", "=", "up", "right", "-", "_", "down", "left"):
+            sign = 1.0 if key in ("+", "=", "up", "right") else -1.0
+            step = state["step"] * (2.0 if joint == "gripper" else 1.0)
+            target = dict(obs, **{joint: obs[joint] + sign * step})
+            obs = b.move_joints(target, speed_scale=scale, min_duration_s=0.25, settle_s=0.2)
+            if abs(obs[joint] - target[joint]) > 1.0:
+                out.warn(
+                    f"{joint} stopped at {obs[joint]:.1f}, not {target[joint]:.1f}: the safe limit "
+                    "(5 deg inside the calibrated travel), or the servo is loaded"
+                )
+            line()
+        elif key == "[":
+            smaller = [s for s in JOG_STEPS if s < state["step"]]
+            state["step"] = smaller[-1] if smaller else JOG_STEPS[0]
+            line()
+        elif key == "]":
+            larger = [s for s in JOG_STEPS if s > state["step"]]
+            state["step"] = larger[0] if larger else JOG_STEPS[-1]
+            line()
+        elif key in ("h", "l", "b", "c"):
+            pose_name = {"h": "home", "l": "look", "b": "bowl", "c": "check"}[key]
+            pose = b.poses.get(pose_name)
+            if pose is None:
+                out.warn(f"{pose_name.upper()} is not taught yet")
+            else:
+                plan = b.describe_move(pose)
+                out.say(f"Going to {pose_name.upper()} (about {plan['duration_s']:.1f} s).")
+                obs = b.move_joints(pose, speed_scale=scale)
+                line()
+        elif key == "p":
+            obs = b.read_joints()
+            line()
+        elif key == "?":
+            out.say(TEACH_KEYS)
+        elif key == "\n":
+            obs = b.read_joints()
+            message = check(obs) if check is not None else None
+            if message and not state["warned"]:
+                state["warned"] = True
+                out.warn(f"{message} Press Enter again to record it anyway, or keep jogging.")
+                continue
+            return obs
+        elif key in ("q", "Q"):
+            raise _Abort(int(Exit.OK), "Quit without saving.")
+
+
+# -------------------------------------------------------------------------------------- calib fixed
+FIXED_TEXT = (
+    "Teaching the FIXED cube spot (no vision). Put the cube on the taped spot, then jog the open jaws\n"
+    "down until the cube sits in the middle between them (jaw tips at the cube's height). Press Enter:\n"
+    "the position of the jaw pocket from forward kinematics becomes the spot. Tip: press l to go to the\n"
+    "LOOK pose first, then jog down and in."
+)
+
+
+@calib_app.command("fixed")
+def calib_fixed(
+    ctx: typer.Context,
+    speed_scale: Annotated[Optional[float], typer.Option("--speed-scale", help="Jog speed. Default 0.5.")] = None,
+) -> None:
+    """Teach ONE cube spot without vision: jog the jaws onto the cube, Enter records its xy.
+
+    Writes `fixed_cube_xy` (forward kinematics of the jaw pocket, metres), `fixed_cube_yaw_deg: 0`
+    and the taught joints into config/camera.yaml. Until `calib spots` exists, detect_cube() at the
+    LOOK pose returns this spot (confidence 0.5) and `robot status` says "fixed spot (no vision)".
+    """
+    from caap.backend_real import save_yaml_keys, tcp_pose
+
+    opts = get_opts(ctx)
+    out = Out(opts)
+    kb = _keyboard()
+    backend = _make_backend(opts, out, speed_scale=_check_speed(speed_scale))
+    out.say(FIXED_TEXT)
+    out.say(TEACH_KEYS)
+
+    def too_high(joints: Arm) -> str | None:
+        tcp = tcp_pose(joints)
+        if tcp is not None and tcp[2] > MAX_CUBE_TCP_Z_M:
+            return (
+                f"The jaw pocket is {tcp[2] * 100:.0f} cm above the table; at the cube it should be "
+                "about 1.5 cm."
+            )
+        return None
+
+    def body(b: Any) -> dict[str, Any]:
+        if b.poses.get("look") is None:
+            out.warn("LOOK is not taught yet: detect_cube() only works at the LOOK pose (caap robot teach --name look).")
+        joints = _jog_session(out, kb, b, check=too_high)
+        tcp = tcp_pose(joints)
+        if tcp is not None:
+            x, y, z = tcp[0], tcp[1], tcp[2]
+            out.say(f"Forward kinematics: jaw pocket at x {x:.4f} m, y {y:.4f} m, height {z:.4f} m.")
+        else:
+            out.warn("caap.kinematics is not available: measure the cube centre with a ruler instead.")
+            x, y = _ask_ruler_xy(out, kb)
+            z = None
+        path = save_yaml_keys(
+            b.cfg.config_dir / "camera.yaml",
+            {
+                "fixed_cube_xy": [round(x, 4), round(y, 4)],
+                "fixed_cube_yaw_deg": 0.0,
+                "fixed_cube_z_m": None if z is None else round(z, 4),
+                "fixed_cube_joints": {j: round(joints[j], 2) for j in JOINTS},
+            },
+        )
+        b.reload_calibration()
+        out.say(f"Saved fixed_cube_xy = [{x:.4f}, {y:.4f}] to {path}.")
+        out.say(f"Perception is now: {b.perception_text()}.")
+        return {"fixed_cube_xy": [round(x, 4), round(y, 4)], "z_m": z, "path": str(path)}
+
+    code = _run_session(out, backend, body, command="calib fixed")
+    raise typer.Exit(code)
+
+
+MAX_CUBE_TCP_Z_M = 0.05
+
+
+def _ask_ruler_xy(out: Out, kb: Any) -> tuple[float, float]:
+    """Typed fallback when forward kinematics is missing: x and y in cm from the arm base."""
+    for _ in range(3):
+        text = kb.read_line("cube centre in cm from the arm base, forward then left (for example 21.5 4.0): ")
+        try:
+            fx, fy = (float(v) / 100.0 for v in text.replace(",", " ").split())
+        except ValueError:
+            out.warn("type two numbers, forward and left, in cm")
+            continue
+        if abs(fx) > 1.0 or abs(fy) > 1.0:
+            out.warn("that is more than a metre from the base: type centimetres")
+            continue
+        return fx, fy
+    raise _Abort(int(Exit.USAGE), "No usable position typed: nothing saved.")
 
 
 @robot_app.command("freedrive", hidden=True)
