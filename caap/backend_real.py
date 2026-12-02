@@ -894,7 +894,7 @@ class RealBackend:
     def bowl_check_text(self) -> str:
         if self.perception().has_bowl:
             return "calibrated"
-        return "not calibrated: run caap calib bg (the bowl check answers False until then)"
+        return "no empty-bowl frame (caap calib bg): inferred from the grip history, your y/n decides"
 
     def require_taught_poses(self, names: tuple[str, ...] = POSE_NAMES) -> dict[str, Arm]:
         """Re-read poses.yaml and raise HardwareError (exit 2) naming the exact `caap robot teach`

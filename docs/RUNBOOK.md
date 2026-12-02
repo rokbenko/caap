@@ -30,6 +30,10 @@ caap real run policies/seed_policy.py --trials 2 --speed-scale 0.5
 Per trial: reset the cube on the tape, press `r`, watch, then `y` / `n` (Enter accepts the automatic
 check). Esc or Space is the e-stop; keep a hand on the power switch.
 
+If `caap robot status` says the control tick is slower than 30 ms (it prints the bus timing), every
+motion takes longer than in the simulation: raise `watchdogs.episode_timeout_s` from 40 to 60 in
+`config/so101.yaml` before you run, or an honest slow episode is cut off at 40 s.
+
 ## 3. The loop
 
 Simulation only (no arm, safe to run in a second terminal while you do other things):
