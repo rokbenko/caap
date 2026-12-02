@@ -344,7 +344,7 @@ def test_freedrive_is_gone_and_points_at_teach(arm):
 
 
 def test_later_commands_still_say_they_are_not_built(arm):
-    for argv in (["robot", "look"], ["calib", "bg"], ["calib", "spots"]):
+    for argv in (["calib", "bg"], ["calib", "spots"]):
         assert invoke(arm, *argv).exit_code == 2, argv
     assert not arm.backends
 
