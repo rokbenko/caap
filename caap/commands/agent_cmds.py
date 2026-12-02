@@ -8,7 +8,7 @@ from typing import Annotated, Any, Optional
 
 import typer
 
-from caap.commands.common import get_opts, not_built
+from caap.commands.common import get_opts
 from caap.commands.setup_cmds import _error
 from caap.config import Config, ConfigError, load_config
 from caap.exitcodes import Exit
