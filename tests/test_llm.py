@@ -415,7 +415,7 @@ def test_unpriced_model_costs_zero_and_says_so(tmp_path):
 
 
 def test_provider_concurrency_is_capped(tmp_path):
-    client = FakeClient(delay=0.05)
+    client = FakeClient(delay=0.15)
     rig = Rig(tmp_path, {"nebius": client}, env={"CAAP_MAX_CONCURRENCY": "2"})
     threads = [threading.Thread(target=lambda: rig.llm.chat("coder", MSG)) for _ in range(6)]
     for t in threads:
