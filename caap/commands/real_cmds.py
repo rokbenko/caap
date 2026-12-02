@@ -27,12 +27,19 @@ def real_run(
     yes: Annotated[
         bool, typer.Option("--yes", help="Skip the start prompt (never the reset key before a trial).")
     ] = False,
+    judge: Annotated[
+        bool,
+        typer.Option(
+            "--judge", help="Also ask the vision model for an advisory verdict after each trial (costs tokens)."
+        ),
+    ] = False,
 ) -> None:
     """Run a policy on the arm. Refuses a policy the simulator has not validated (exit 3) and an
-    arm whose poses are not taught (exit 2). Esc or Space is the e-stop."""
+    arm whose poses are not taught (exit 2). Esc or Space is the e-stop. No LLM is called unless
+    you pass --judge: the final policy needs none."""
     from caap.run_session import execute_real_run
 
-    raise typer.Exit(execute_real_run(get_opts(ctx), policy, trials, speed_scale, yes))
+    raise typer.Exit(execute_real_run(get_opts(ctx), policy, trials, speed_scale, yes, judge=judge))
 
 
 def register(app: typer.Typer) -> None:

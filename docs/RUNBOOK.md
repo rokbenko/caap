@@ -58,7 +58,12 @@ starts empty for the headline run and grows during it.
 caap real run runs\<time>-pick_place_bowl\policy_final.py --trials 10 --speed-scale 0.5
 ```
 
-Same cube spot every time. The policy makes zero LLM calls here.
+Same cube spot every time. No model is called at all here (add `--judge` only if you want an advisory
+vision verdict per trial; leave it off for the confirmation runs, so "zero LLM calls" is exact).
+
+Run `caap run` and `caap real run` in **PowerShell or Windows Terminal**, not Git Bash: they refuse to
+drive the arm without a real terminal (exit 3). Press `r` only after the prompt is on the screen;
+keys typed ahead are dropped. Hold Esc or Space until the arm stops (both are ignored at prompts).
 
 ## 5. The previous approach, for the comparison (same model, same skills, same safety layer)
 

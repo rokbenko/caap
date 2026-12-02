@@ -152,9 +152,9 @@ class Rig:
         args = {"phases": "correctness,real", "yes": True, "speed_scale": 0.5, **args}
         return execute_run(self.opts(), RunArgs(**args), self.factories())
 
-    def real_run(self, policy_path, answers, trials=2):
+    def real_run(self, policy_path, answers, trials=2, **kw):
         self.answers = list(answers)
-        return execute_real_run(self.opts(), policy_path, trials, 0.5, True, self.factories())
+        return execute_real_run(self.opts(), policy_path, trials, 0.5, True, self.factories(), **kw)
 
     # ---- what happened ---------------------------------------------------------------------
     @property
@@ -310,6 +310,24 @@ def test_real_run_runs_a_validated_policy_with_no_coder_call_and_records_the_epi
         ("policy", "real", False, "v7"),
     ], "caap report reads the real episodes from episodes.jsonl"
     assert rig.kinds().count("RunFinished") == 1 and rig.released()
+
+
+def test_real_run_calls_no_model_at_all_unless_the_judge_is_asked_for(rig):
+    """The final policy's claim is zero LLM calls: even with a judge key configured, nothing is called."""
+    gate.mark_validated(SEED, success=10, total=10)
+    assert rig.real_run(policy_file(rig), ["r", "y", "r", "y"]) == 0
+    assert rig.llm.calls == []
+    started = [e for e in rig.events() if e["type"] == "RunStarted"][0]
+    assert started["coder"] == "a frozen policy: no LLM calls at run time"
+
+
+def test_real_run_judge_is_opt_in_and_advisory(rig):
+    gate.mark_validated(SEED, success=10, total=10)
+    assert rig.real_run(policy_file(rig), ["r", "y", "r", "n"], judge=True) == 0
+    assert rig.llm.purposes() == ["judge", "judge"]
+    assert [e["success"] for e in rig.events() if e["type"] == "RealTrial"] == [True, False], "the operator decides"
+    started = [e for e in rig.events() if e["type"] == "RunStarted"][0]
+    assert "advisory vision verdict" in started["coder"]
 
 
 @pytest.mark.parametrize("encoding, newline", [("utf-8-sig", "\n"), ("utf-8", "\r\n")], ids=["bom", "crlf"])

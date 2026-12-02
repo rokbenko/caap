@@ -497,8 +497,12 @@ def execute_real_run(
     speed_scale: float | None,
     yes: bool,
     factories: Factories | None = None,
+    *,
+    judge: bool = False,
 ) -> int:
-    """Run a sim-validated policy on the arm for N trials. No LLM writes anything here."""
+    """Run a sim-validated policy on the arm for N trials. No LLM writes anything here, and by
+    default none is called at all: the operator's y/n is the verdict. `judge=True` adds an advisory
+    vision verdict per trial (tokens and time; the policy itself still makes no LLM call)."""
     f = factories or Factories()
     from caap.ui.console import make_console
 
@@ -550,7 +554,7 @@ def execute_real_run(
     backend = (f.make_backend or _default_make_backend)(opts, notices, speed_scale)
 
     def body(connected: Any) -> dict[str, Any]:
-        code = _real_trials(opts, console, cfg, task, policy, src, trials, f, connected, notices)
+        code = _real_trials(opts, console, cfg, task, policy, src, trials, f, connected, notices, judge=judge)
         return {"exit_code": code}
 
     return _run_session(out, backend, body, command="real run", camera=True)
@@ -567,6 +571,8 @@ def _real_trials(
     f: Factories,
     backend: Any,
     notices: _ArmNotices | None = None,
+    *,
+    judge: bool = False,
 ) -> int:
     from caap.ui.renderers import make_renderer
 
@@ -584,7 +590,11 @@ def _real_trials(
             RunStarted(
                 task=task.name,
                 task_text=task.text,
-                coder="a frozen policy: no LLM calls at run time",
+                coder=(
+                    "a frozen policy: no LLM calls at run time (plus an advisory vision verdict per trial)"
+                    if judge
+                    else "a frozen policy: no LLM calls at run time"
+                ),
                 budgets={"real_trials": trials, "speed_scale": backend.speed_scale},
                 sim_only=False,
                 run_dir=str(run_dir),
@@ -594,7 +604,7 @@ def _real_trials(
         import caap.prompts as prompts_mod
 
         llm = None
-        judge_ok = _key_missing(cfg, cfg.resolve_role("judge")) is None
+        judge_ok = bool(judge) and _key_missing(cfg, cfg.resolve_role("judge")) is None
         if judge_ok:
             llm = (f.make_llm or _default_make_llm)(cfg, run_dir, bus)
         runner = RealTrialRunner(
